@@ -1,0 +1,265 @@
+"""
+chaine.py : de la zone choisie au maillage TELEMAC exporté (étape 2).
+
+    fond exporté (étape 1) + zone + finesse
+        -> domaine découpé dans le fleuve (rives du modèle parent, deux sections ouvertes)
+        -> estimation rapide (nœuds, coût)                       : apercu()
+        -> triangulation, fond aux nœuds, conditions aux limites  : calculer()   (rien n'est écrit)
+        -> contrôles, puis export                                 : exporter()
+
+Un export est rangé dans ~/data/garonne/2_maillages/<zone>_<préréglage>_<id>/ :
+    geometrie.slf        maillage et fond (BOTTOM, cote IGN69) : le fichier de géométrie de TELEMAC
+    conditions.cli       conditions aux limites : rives (2 2 2), sections amont et aval (5 6 6)
+    controle_fond.slf    pour QGIS ou BlueKenue : profondeur ZH, distance au sondage, origine du fond,
+                         taille cible
+    domaine.geojson      domaine, sections ouvertes et zone d'intérêt (Lambert-93)
+    manifeste.json       origine (fond utilisé), réglages, frontières liquides, contrôles : lu par l'étape 3
+    rapport.html         rapport autonome (figures, chiffres, contrôles, lien vers le fond)
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import shapely
+from shapely.geometry import mapping
+
+from garonne import config, controles as ctl, exports
+from garonne.maillage import domaines, figures, rapport, tailles, triangulation
+from garonne.maillage import fond as fond_mod
+from garonne.maillage.controles import controler
+from garonne.telemac import frontieres as cli
+from garonne.telemac import selafin
+
+ETAPE = "maillages"
+GEOMETRIE_PARENT_DEFAUT = "~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf"
+NOMS_FRONTIERES = {triangulation.AMONT: "amont", triangulation.AVAL: "aval"}
+
+
+# ---------------------------------------------------------------- entrées
+def geometrie_parent() -> Path:
+    """Fichier de géométrie du modèle parent (Gironde XL), lu dans le .env (GARONNE_GEOMETRIE_PARENT)."""
+    chemin = Path(config.reglage("GARONNE_GEOMETRIE_PARENT", GEOMETRIE_PARENT_DEFAUT)).expanduser()
+    if not chemin.exists():
+        raise FileNotFoundError(
+            f"Géométrie du modèle parent introuvable : {chemin}. Renseigner GARONNE_GEOMETRIE_PARENT dans le "
+            "fichier .env (fichier girxl_GC_MOR1808tm_93V5.slf du dépôt Gironde XL 3D).")
+    return chemin
+
+
+@lru_cache(maxsize=2)
+def _parent(chemin: str):
+    s = selafin.Selafin.ouvrir(chemin)
+    n = s.npoin2
+    return s.x[:n], s.y[:n], s.lire("BOTTOM", 0)[:n]
+
+
+def charger_fond(export: exports.Export) -> pd.DataFrame:
+    """Les carrés d'un fond exporté (étape 1), avec leur famille."""
+    grille = pd.read_parquet(export.chemin("bathy_globale.parquet"))
+    grille["famille"] = grille["priorite"].map(tailles.PRIORITE_FAMILLE)
+    grille.attrs["resolution_m"] = float(export.manifeste.get("reglages", {}).get("resolution_m", 5.0))
+    return grille
+
+
+# ---------------------------------------------------------------- aperçu rapide
+@dataclass
+class Apercu:
+    fond_export: exports.Export
+    fond: pd.DataFrame
+    domaine: domaines.Domaine
+    surfaces_m2: dict
+    eau: object = None
+    grille_xy: np.ndarray | None = None      # points réguliers dans le domaine, pour l'estimation
+    aire_point_m2: float = 0.0
+
+    def estimation(self, finesse: tailles.Finesse) -> tailles.Estimation:
+        """Nombre de nœuds et coût estimés pour cette finesse (une fraction de seconde)."""
+        champ = tailles.ChampTaille(self.fond[["x", "y"]].to_numpy(), self.fond["famille"].to_numpy(), finesse)
+        return tailles.estimer_champ(self.grille_xy, self.aire_point_m2, champ, self.surfaces_m2)
+
+    @property
+    def couverture(self) -> float:
+        """Part du domaine couverte par des carrés sondés."""
+        sonde = sum(v for k, v in self.surfaces_m2.items() if k != "rives")
+        return sonde / self.domaine.polygone.area
+
+
+def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path | None = None,
+           fond: pd.DataFrame | None = None) -> Apercu:
+    """Découpe le domaine et calcule les surfaces par famille (quelques secondes, rien n'est écrit)."""
+    chemin_parent = str(chemin_parent or geometrie_parent())
+    eau = domaines.contour_parent(chemin_parent)
+    domaine = domaines.decouper(zone, eau)
+    fond = charger_fond(fond_export) if fond is None else fond
+    r = fond.attrs.get("resolution_m", 5.0)
+    xmin, ymin, xmax, ymax = domaine.polygone.bounds
+    proche = fond[(fond.x >= xmin) & (fond.x <= xmax) & (fond.y >= ymin) & (fond.y <= ymax)]
+    dedans = proche[shapely.contains_xy(domaine.polygone, proche.x.to_numpy(), proche.y.to_numpy())]
+    surfaces = {f: float((dedans["famille"] == f).sum() * r * r) for f in tailles.FAMILLES}
+    surfaces["rives"] = max(0.0, domaine.polygone.area - sum(surfaces.values()))
+    # grille régulière d'environ 50 000 points dans le domaine, pour l'estimation du nombre de nœuds
+    pas = max(2.0, float(np.sqrt(domaine.polygone.area / 50_000)))
+    gx, gy = np.meshgrid(np.arange(xmin, xmax, pas) + pas / 2, np.arange(ymin, ymax, pas) + pas / 2)
+    gx, gy = gx.ravel(), gy.ravel()
+    garde = shapely.contains_xy(domaine.polygone, gx, gy)
+    # on garde le fond utile (autour du domaine) pour alléger les calculs suivants
+    marge = 1000.0
+    fond_local = fond[(fond.x >= xmin - marge) & (fond.x <= xmax + marge)
+                      & (fond.y >= ymin - marge) & (fond.y <= ymax + marge)].reset_index(drop=True)
+    fond_local.attrs = dict(fond.attrs)
+    return Apercu(fond_export, fond_local, domaine, surfaces, eau, np.c_[gx[garde], gy[garde]], pas * pas)
+
+
+# ---------------------------------------------------------------- maillage complet
+@dataclass
+class Resultat:
+    apercu: Apercu
+    finesse: tailles.Finesse
+    prereglage: str
+    maillage: triangulation.Maillage
+    fond: fond_mod.FondNoeuds
+    contour: list
+    types_cli: list
+    frontieres: list
+    taille_cible: np.ndarray
+    estimation: tailles.Estimation
+    chemin_parent: Path
+    controles: list = field(default_factory=list)
+    dossier: Path | None = None
+
+    @property
+    def domaine(self) -> domaines.Domaine:
+        return self.apercu.domaine
+
+    @property
+    def exporte(self) -> bool:
+        return self.dossier is not None
+
+    @property
+    def rapport(self) -> Path | None:
+        return self.dossier / exports.RAPPORT if self.dossier else None
+
+    @property
+    def ipobo(self) -> np.ndarray:
+        ipobo = np.zeros(self.maillage.noeuds, dtype=np.int64)
+        tous = np.concatenate(self.contour)
+        ipobo[tous] = np.arange(1, len(tous) + 1)
+        return ipobo
+
+
+def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
+             chemin_parent: Path | None = None) -> Resultat:
+    """Maille le domaine, calcule le fond aux nœuds et les conditions aux limites. Rien n'est écrit."""
+    chemin_parent = Path(chemin_parent or geometrie_parent())
+    fond = ap.fond
+    champ = tailles.ChampTaille(fond[["x", "y"]].to_numpy(), fond["famille"].to_numpy(), finesse)
+    d = ap.domaine
+    m = triangulation.mailler(d.polygone, d.section_amont, d.section_aval, champ)
+
+    px, py, pc = _parent(str(chemin_parent))
+    f = fond_mod.fond_aux_noeuds(m.x, m.y, fond.x.to_numpy(), fond.y.to_numpy(), fond.z.to_numpy(),
+                                 px, py, pc, resolution_m=fond.attrs.get("resolution_m", 5.0))
+
+    contour = triangulation.contour_ordonne(m)
+    tous = np.concatenate(contour)
+    types = ["cote_vitesses" if q in (triangulation.AMONT, triangulation.AVAL) else "mur" for q in m.marque[tous]]
+    frontieres = []
+    for debut, fin, _ in cli.frontieres_liquides(types):
+        code = int(m.marque[tous[debut]])
+        frontieres.append({"rang": len(frontieres) + 1, "nom": NOMS_FRONTIERES.get(code, "?"),
+                           "premier_rang_cli": debut + 1, "dernier_rang_cli": fin + 1, "noeuds": fin - debut + 1,
+                           "type_cli": "cote_vitesses"})
+
+    # estimation recalée sur le maillage réel
+    est = ap.estimation(finesse)
+    est = tailles.Estimation(m.noeuds, est.surfaces_m2, est.pas_de_temps_s, est.pas_48h,
+                             tailles.minutes_calcul(m.noeuds, finesse.couches, est.pas_48h))
+    resultat = Resultat(ap, finesse, prereglage, m, f, contour, types, frontieres, champ(m.x, m.y), est, chemin_parent)
+    resultat.controles = controler(resultat)
+    return resultat
+
+
+# ---------------------------------------------------------------- export
+def nom_export(resultat: Resultat) -> str:
+    return f"{resultat.domaine.zone.id}_{resultat.prereglage}"
+
+
+def _geojson(resultat: Resultat) -> dict:
+    d = resultat.domaine
+    z = d.zone
+    xi, yi = z.vers_xy([z.s_min, z.s_max, z.s_max, z.s_min, z.s_min], [-3000, -3000, 3000, 3000, -3000])
+    interet = shapely.geometry.Polygon(np.c_[xi, yi]).intersection(d.polygone)
+    objets = [("domaine", d.polygone), ("section amont", d.section_amont), ("section aval", d.section_aval),
+              ("zone d'intérêt", interet)]
+    return {"type": "FeatureCollection",
+            "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2154"}},
+            "features": [{"type": "Feature", "properties": {"nom": nom}, "geometry": mapping(g)} for nom, g in objets]}
+
+
+def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
+    """Écrit l'export du maillage. Refusé si un contrôle est bloquant (sauf forcer=True)."""
+    if not ctl.exportable(resultat.controles) and not forcer:
+        raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(resultat.controles))
+    m, f, z = resultat.maillage, resultat.fond, resultat.domaine.zone
+    parent = resultat.chemin_parent
+    reglages = {"zone": z.en_dict(), "prereglage": resultat.prereglage, "finesse": resultat.finesse.en_dict(),
+                "geometrie_parent": {"fichier": parent.name, "octets": parent.stat().st_size}}
+    fond_id = resultat.apercu.fond_export.id
+    export = exports.creer(ETAPE, nom_export(resultat), entrees={"fond": fond_id}, reglages=reglages)
+    dossier = export.dossier
+    origine = (int(np.floor(m.x.min())), int(np.floor(m.y.min())))
+
+    selafin.ecrire(dossier / "geometrie.slf", m.x, m.y, m.ikle, [("BOTTOM", "M")], [0.0], [[f.cote_ign69]],
+                   titre=f"Garonne numerique : {z.nom}"[:72], ipobo=resultat.ipobo, origine=origine)
+    cli.ecrire_cli(dossier / "conditions.cli", list(np.concatenate(resultat.contour)), resultat.types_cli)
+    selafin.ecrire(dossier / "controle_fond.slf", m.x, m.y, m.ikle,
+                   [("BOTTOM", "M"), ("PROFONDEUR ZH", "M"), ("DIST SONDAGE", "M"), ("ORIGINE FOND", ""),
+                    ("TAILLE CIBLE", "M")], [0.0],
+                   [[f.cote_ign69, f.profondeur_zh, f.distance_sondage, f.origine.astype(float), resultat.taille_cible]],
+                   titre=f"Garonne numerique : controle du fond, {z.nom}"[:72], ipobo=resultat.ipobo, origine=origine)
+    (dossier / "domaine.geojson").write_text(json.dumps(_geojson(resultat), ensure_ascii=False), encoding="utf-8")
+
+    est = resultat.estimation
+    export.manifeste.update(
+        description=f"Maillage {z.nom}, préréglage {tailles.LIBELLES_PREREGLAGES.get(resultat.prereglage, resultat.prereglage)}",
+        crs="EPSG:2154", reference_verticale="BOTTOM en cote IGN69 (TELEMAC) ; PROFONDEUR ZH positive vers le bas",
+        noeuds=m.noeuds, triangles=m.triangles, aire_km2=resultat.domaine.aire_km2,
+        couches_verticales=resultat.finesse.couches,
+        repartition_couches="resserrées près du fond, raison 1,2 (Gironde XL, user_mesh_transf.f)",
+        pas_de_temps_propose_s=est.pas_de_temps_s, minutes_48h_estimees=round(est.minutes_48h, 1),
+        frontieres_liquides=resultat.frontieres,
+        sections={"amont": list(resultat.domaine.section_amont.coords), "aval": list(resultat.domaine.section_aval.coords)},
+        origine_coordonnees=origine,
+        fond={"id": fond_id, "dossier": str(resultat.apercu.fond_export.dossier), "parts_origine": f.parts()},
+        fichiers={"geometrie": "geometrie.slf", "conditions": "conditions.cli", "controle_fond": "controle_fond.slf",
+                  "domaine": "domaine.geojson", "rapport": exports.RAPPORT},
+        controles=[c.en_dict() for c in resultat.controles],
+        bilan_controles=ctl.bilan(resultat.controles),
+    )
+    export.ecrire_manifeste()
+    rapport.ecrire(resultat, export)
+    resultat.dossier = dossier
+    print(f"Export : {dossier}")
+    print(f"Rapport : {resultat.rapport}")
+    return resultat
+
+
+def lancer(fond_export: exports.Export, zone: domaines.Zone, prereglage: str = "standard",
+           finesse: tailles.Finesse | None = None) -> Resultat:
+    """Aperçu, maillage et export d'un coup (pour un script ou un test)."""
+    finesse = finesse or tailles.prereglage(prereglage)
+    return exporter(calculer(apercu(fond_export, zone), finesse, prereglage))
+
+
+def ouvrir(dossier: Path | str) -> dict:
+    """Relit un export de maillage (pour l'étape 3)."""
+    export = exports.ouvrir(dossier)
+    return {"export": export, "manifeste": export.manifeste,
+            "geometrie": selafin.Selafin.ouvrir(export.chemin("geometrie.slf")),
+            "cli": cli.lire_cli(export.chemin("conditions.cli"))}

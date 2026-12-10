@@ -1,0 +1,178 @@
+"""Zones à mailler : repère le long du fleuve, zone d'intérêt, découpe du domaine dans le fleuve.
+
+Une zone est décrite par un repère local :
+
+- un **centre** (Lambert-93) ;
+- un **cap** : direction de l'axe du fleuve **vers l'aval**, en degrés depuis le nord Lambert ;
+- une **zone d'intérêt** [s_min ; s_max] le long de cet axe (mètres depuis le centre, s positif vers
+  l'aval), par exemple l'étendue des postes à étudier ;
+- une **marge** : distance entre la zone d'intérêt et les sections ouvertes, pour que les conditions
+  imposées aux limites n'influencent pas la zone étudiée (500 m par défaut, comme le modèle Ambès v3.1).
+
+Les sections ouvertes sont les droites s = s_min - marge (section **amont**) et s = s_max + marge
+(section **aval**), coupées entre les rives. Les rives viennent du contour du modèle parent (Gironde XL) :
+le domaine est la partie du fleuve comprise entre les deux sections, îles comprises.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.ops import polygonize, unary_union
+
+from garonne import config
+
+FICHIER_DOMAINES = config.RACINE_PROJET / "referentiels" / "domaines.json"
+LARGEUR_BANDE_M = 20_000.0      # demi-largeur de la bande de découpe en travers du fleuve
+
+
+@dataclass
+class Zone:
+    id: str
+    nom: str
+    centre_x: float
+    centre_y: float
+    cap_aval_deg: float
+    s_min: float
+    s_max: float
+    marge_m: float = 500.0
+    source: str = ""
+
+    # ---------------------------------------------------------------- repère local
+    @property
+    def centre(self) -> np.ndarray:
+        return np.array([self.centre_x, self.centre_y])
+
+    @property
+    def axe_s(self) -> np.ndarray:
+        """Vecteur unitaire le long du fleuve, vers l'aval."""
+        c = np.radians(self.cap_aval_deg)
+        return np.array([np.sin(c), np.cos(c)])
+
+    @property
+    def axe_d(self) -> np.ndarray:
+        """Vecteur unitaire en travers (à droite de l'axe en regardant vers l'aval)."""
+        es = self.axe_s
+        return np.array([es[1], -es[0]])
+
+    def vers_sd(self, x, y) -> tuple[np.ndarray, np.ndarray]:
+        p = np.c_[np.ravel(x), np.ravel(y)] - self.centre
+        return p @ self.axe_s, p @ self.axe_d
+
+    def vers_xy(self, s, d) -> tuple[np.ndarray, np.ndarray]:
+        p = self.centre + np.outer(np.ravel(s), self.axe_s) + np.outer(np.ravel(d), self.axe_d)
+        return p[:, 0], p[:, 1]
+
+    @property
+    def s_amont(self) -> float:
+        return self.s_min - self.marge_m
+
+    @property
+    def s_aval(self) -> float:
+        return self.s_max + self.marge_m
+
+    def en_dict(self) -> dict:
+        return asdict(self)
+
+    def bande(self, s0: float, s1: float, largeur: float = LARGEUR_BANDE_M) -> Polygon:
+        """Rectangle s0 <= s <= s1, |d| <= largeur, en Lambert-93."""
+        x, y = self.vers_xy([s0, s1, s1, s0], [-largeur, -largeur, largeur, largeur])
+        return Polygon(np.c_[x, y])
+
+
+def lire_zones(fichier: Path = FICHIER_DOMAINES) -> dict[str, Zone]:
+    """Les zones de la bibliothèque (referentiels/domaines.json)."""
+    donnees = json.loads(Path(fichier).read_text(encoding="utf-8"))["zones"]
+    return {z["id"]: Zone(**z) for z in donnees}
+
+
+# ---------------------------------------------------------------- contour du fleuve
+def contour_eau(x, y, ikle) -> Polygon | MultiPolygon:
+    """Contour de la zone en eau d'un maillage (rives et îles) : arêtes de bord, mises en polygones."""
+    ikle = np.asarray(ikle)[:, :3]
+    aretes = np.sort(np.concatenate([ikle[:, [0, 1]], ikle[:, [1, 2]], ikle[:, [2, 0]]]), axis=1)
+    uniques, nombre = np.unique(aretes, axis=0, return_counts=True)
+    bord = uniques[nombre == 1]
+    lignes = [LineString([(x[a], y[a]), (x[b], y[b])]) for a, b in bord]
+    faces = list(polygonize(lignes))
+    if not faces:
+        raise ValueError("Impossible de reconstituer le contour du maillage parent")
+    # Les arêtes de bord découpent le plan en faces : on garde celles qui sont couvertes par des
+    # triangles (l'eau), pas les îles (trous du maillage).
+    from matplotlib.tri import Triangulation
+    cherche = Triangulation(x, y, ikle).get_trifinder()
+    points = np.array([f.representative_point().coords[0] for f in faces])
+    eau = [f for f, t in zip(faces, cherche(points[:, 0], points[:, 1])) if t >= 0]
+    return unary_union(eau)
+
+
+@lru_cache(maxsize=2)
+def contour_parent(chemin: str) -> Polygon | MultiPolygon:
+    """Contour en eau du modèle parent (fichier géométrie Sélafin), gardé en mémoire."""
+    from garonne.telemac.selafin import Selafin
+    s = Selafin.ouvrir(chemin)
+    return contour_eau(s.x[:s.npoin2], s.y[:s.npoin2], s.triangles_2d())
+
+
+@dataclass
+class Domaine:
+    """Le domaine à mailler : polygone (avec ses îles) et les deux sections ouvertes."""
+    zone: Zone
+    polygone: Polygon
+    section_amont: LineString
+    section_aval: LineString
+
+    @property
+    def aire_km2(self) -> float:
+        return self.polygone.area / 1e6
+
+    @property
+    def nb_iles(self) -> int:
+        return len(self.polygone.interiors)
+
+
+def _section(polygone: Polygon, zone: Zone, s: float, tolerance: float = 0.01) -> LineString:
+    """Partie du bord extérieur du polygone qui est sur la droite s = constante (la section ouverte).
+
+    On prend les arêtes du contour dont les deux extrémités sont sur la droite, et on garde le plus long
+    morceau continu (une seule section par extrémité du domaine).
+    """
+    anneau = np.asarray(polygone.exterior.coords)[:-1]
+    sa, _ = zone.vers_sd(anneau[:, 0], anneau[:, 1])
+    sur = np.abs(sa - s) < tolerance
+    n = len(anneau)
+    aretes = [i for i in range(n) if sur[i] and sur[(i + 1) % n]]
+    if not aretes:
+        raise ValueError(f"La section s = {s:.0f} m ne traverse pas le domaine")
+    morceaux, courant = [], [aretes[0]]
+    for i in aretes[1:]:
+        if i == courant[-1] + 1:
+            courant.append(i)
+        else:
+            morceaux.append(courant)
+            courant = [i]
+    morceaux.append(courant)
+    if len(morceaux) > 1 and morceaux[0][0] == 0 and morceaux[-1][-1] == n - 1:   # morceau à cheval sur le début
+        morceaux[0] = morceaux.pop() + morceaux[0]
+    lignes = [LineString([anneau[i] for i in m] + [anneau[(m[-1] + 1) % n]]) for m in morceaux]
+    return max(lignes, key=lambda l: l.length)
+
+
+def decouper(zone: Zone, eau: Polygon | MultiPolygon) -> Domaine:
+    """Découpe le fleuve entre les deux sections ouvertes de la zone.
+
+    On garde le morceau qui contient le centre de la zone (ou, à défaut, le plus proche) : un méandre
+    qui recoupe la bande plus loin n'est pas pris.
+    """
+    morceau = eau.intersection(zone.bande(zone.s_amont, zone.s_aval))
+    polygones = [g for g in getattr(morceau, "geoms", [morceau]) if isinstance(g, Polygon) and g.area > 0]
+    if not polygones:
+        raise ValueError("La zone ne recoupe pas le fleuve : vérifier le centre et le cap")
+    centre = Point(zone.centre)
+    polygone = min(polygones, key=lambda p: (0 if p.contains(centre) else 1, p.distance(centre)))
+    polygone = polygone.buffer(0)
+    return Domaine(zone, polygone, _section(polygone, zone, zone.s_amont), _section(polygone, zone, zone.s_aval))
