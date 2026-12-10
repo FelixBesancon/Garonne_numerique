@@ -9,6 +9,9 @@ Variables reconnues (toutes facultatives) :
 |---|---|---|
 | GARONNE_DONNEES | dossier racine des exports | ~/data/garonne |
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie (JSON) | ~/.secrets/vigie-jupyter-storage.json |
+| GARONNE_SOCLE | socle des levés Giros (étape 1, lecture seule) | ~/data/socle |
+| GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
+| GARONNE_GIROS_BRUT | fichiers bruts de Giros (preparation/construction_socle) | ~/data/giros_brut |
 | GARONNE_JETON_GITLAB | jeton GitLab (scopes read_api, read_repository) | aucun |
 | GARONNE_TELEMAC | dossier d'installation de TELEMAC (HOMETEL) | /usr/local/gpmb/telemac_mascaret |
 """

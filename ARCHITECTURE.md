@@ -132,6 +132,7 @@ garonne-numerique/
 ├── docs/
 │   ├── guide_utilisateur.md     guide pas à pas, pour la capitainerie et le bureau d'études
 │   ├── conventions.md           références verticales, unités, repères, heures
+│   ├── fond_a_date.md           étape 1 : méthode, limites, corrections (ex-README de NOUVEAU_bathymetrie)
 │   └── historique.md            versions du modèle Ambès, décisions prises
 ├── notebooks/
 │   ├── 0_nettoyage.ipynb
@@ -146,6 +147,7 @@ garonne-numerique/
 ├── garonne/                     le package Python
 │   ├── config.py                chemins, lecture du fichier .env
 │   ├── exports.py               manifestes, liens, inventaire (commun à toutes les étapes)
+│   ├── controles.py             contrôles avant export : voyants vert, orange, rouge (commun)
 │   ├── references/              références verticales, marégraphes, zones, repères
 │   ├── fond/                    reprise du package bathymetrie de NOUVEAU_bathymetrie
 │   ├── maillage/                domaine, sections, tailles, triangulation, contrôles, coût
@@ -155,8 +157,9 @@ garonne-numerique/
 │   └── rapports/                pièces communes des rapports HTML
 ├── referentiels/                zones, marégraphes, zéros hydrographiques, bibliothèque de domaines
 ├── gabarits/                    fichier de calcul TELEMAC, lisos.json, .lisos.toml, README de dépôt
-├── preparation/                 construction du socle (inchangée)
-├── tests/                       tests unitaires et test de non-régression Ambès v3.1
+├── preparation/                 construction du socle (deux corrections, dossiers lus dans le .env)
+├── outils/                      scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
+├── tests/                       tests unitaires, non-régression NOUVEAU_bathymetrie et Ambès v3.1
 ├── .env.exemple                 modèle du fichier de configuration locale (sans secret)
 └── requirements.txt
 ```
