@@ -1,0 +1,10 @@
+# Garonne numérique : dépendances (installées par la première cellule de chaque notebook)
+numpy
+pandas
+scipy
+matplotlib
+ipywidgets
+pyproj
+shapely
+triangle
+pytest

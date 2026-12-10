@@ -1,0 +1,100 @@
+# Garonne numérique
+
+**Reconstitution du fond, construction de modèles et simulation des courants de l'estuaire de la Gironde**
+
+Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
+
+> **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
+> références verticales, fichiers TELEMAC). Les notebooks du parcours arrivent étape par étape.
+> Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## À quoi ça sert
+
+Partir des levés bathymétriques du Port et aboutir, en quelques notebooks, à un modèle TELEMAC-3D
+prêt à lancer sur Lisos, pour n'importe quelle zone de l'estuaire :
+
+1. reconstituer **le fond** tel qu'on le connaissait à une date ;
+2. construire **un maillage** fin sur une zone (un ou plusieurs postes, un tronçon de chenal) ;
+3. préparer **les forçages** : marée et courants aux limites de la zone, recalés sur les
+   marégraphes du SHOM, et météo ;
+4. générer **un modèle d'essai**, puis, une fois validé, **un dépôt GitLab** à lancer sur Lisos ;
+5. **valider** les niveaux simulés contre les marégraphes.
+
+Le parcours reprend les réglages mis au point sur le modèle local d'Ambès (postes 501, 511 et 512),
+validé en décembre 2026 : pleines et basses mers à moins de 17 min et 10 cm du marégraphe du Marquis
+sur quatre marées.
+
+## Le parcours
+
+| N° | Notebook | Part de | Produit |
+|---|---|---|---|
+| 1 | `1_fond_a_date` | levés socle Giros et Vigie | un fond : grille de 5 m à une date |
+| 2 | `2_maillage` | un fond | un maillage TELEMAC pour une zone |
+| 3 | `3_forcages` | un maillage et une période | des forçages : limites, météo, recalage SHOM |
+| 4 | `4_modelisation` | un maillage et des forçages | un modèle d'essai ou un dépôt Lisos |
+| 4.1 | `4.1_modelisation_navire` | idem, plus un scénario navire | idem, avec la trace du navire à quai |
+| 5 | `5_validation` | les résultats d'un modèle d'essai | un rapport de validation (HTML unique) |
+| 0 | `0_nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
+
+Chaque notebook montre un aperçu et des contrôles avant d'exporter, puis donne un lien vers le
+rapport de ce qu'il a produit.
+
+## Démarrage
+
+1. Copier `.env.exemple` en `.env` et l'adapter (dossier des données, clé Vigie si besoin).
+2. Ouvrir le notebook de l'étape voulue, puis *Run > Run All Cells* : la première cellule installe
+   ce qui manque.
+3. Remplir le formulaire, vérifier l'aperçu et les contrôles, exporter.
+
+## Où sont les résultats
+
+Les exports ne sont jamais dans le dépôt. Ils sont rangés sous `~/data/garonne/` (modifiable dans
+`.env`), un dossier par étape :
+
+```
+~/data/garonne/
+├── 1_fonds/  2_maillages/  3_forcages/
+├── 4_modeles/essais/  4_modeles/lisos/
+├── 5_validations/
+└── cache/
+```
+
+Chaque export contient ses fichiers de données, un `manifeste.json` (d'où il vient, avec quels
+réglages) et un `rapport.html` (lisible sans Jupyter).
+
+## Organisation du dépôt
+
+```
+garonne-numerique/
+├── README.md, ARCHITECTURE.md
+├── docs/            guide utilisateur, conventions, historique
+├── notebooks/       le parcours (0 à 5) et les notebooks d'étude
+├── garonne/         le code (package Python)
+├── referentiels/    zones, marégraphes, références verticales, domaines
+├── gabarits/        modèles de fichiers TELEMAC et Lisos
+├── preparation/     construction du socle bathymétrique
+└── tests/           tests unitaires et test de non-régression du modèle Ambès
+```
+
+## Conventions
+
+- Niveaux des levés et des marégraphes : zéro hydrographique local (ZH). Modèles TELEMAC : IGN69.
+  Une seule conversion pour tout le projet (`garonne/references/verticales.py`).
+- Coordonnées : Lambert-93. Heures : UTC.
+- Détail dans [docs/conventions.md](docs/conventions.md).
+
+## Tests
+
+```bash
+python -m pytest tests -q
+```
+
+## Historique
+
+Le projet reprend et rassemble :
+
+- `NOUVEAU_bathymetrie` (novembre 2026), qui devient l'étape 1 sans perte de fonction ;
+- le modèle local d'Ambès (versions 0 à 3.1, 8 et 9 décembre 2026), qui sert de test de non-régression ;
+- le notebook de validation des niveaux contre le SHOM (9 décembre 2026), qui devient l'étape 5.
+
+Félix Besançon
