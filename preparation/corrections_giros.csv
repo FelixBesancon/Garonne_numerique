@@ -1,0 +1,15 @@
+fichier;action;famille;zone_projet;date_debut;date_fin;etiquette;motif
+2023/03 mars/2023_03_10 et 15_Bacalan_2000.xyz;corriger;;bacalan;;;;Même emprise que Bacalan (100 % des points), en plus dense (5 m au lieu de 10 m)
+2023/04 avril/2023_04_25 et 26_Passe Ouest et Bansc la Coubre .xyz;corriger;;passe_ouest;;;;47 % des points sur la Passe Ouest, le reste déborde sur le banc de la Coubre
+2024/11 novembre/04_2024_11_29_et_12_02_Caillou_AVD_DIE_MCN.xyz;corriger;;caillou_pachan;;;partiel;88 % des points dans Caillou Pachan, moitié sud de la passe seulement
+2025/03 mars/22_2025_03_19_Acces_805_506_MCN.xyz;corriger;;acces_805_806;;;;Faute de frappe (506 pour 806) : 100 % des points dans Accès 805-806
+2026/04 avril/HYD160_2026_fevrier_mars_et_04_22_Plassac_Roque_de_Thau_MCN.xyz;corriger;;plassac_roque_de_thau;2026-04-22;2026-04-22;;Levé cumulé février-mars + 22/04 : date du dernier jour
+2026/05 mai/HYD200_2026_fev_mars_et_04_22_et_05_20_26_Plassac_Roque_de_Thau.xyz;corriger;;plassac_roque_de_thau;2026-05-26;2026-05-26;;Levé cumulé février à mai : date du dernier jour (20 et 26/05)
+GENERAUX/GXF11/GXF11_2026_05_07_au_06_23_Pontaillac.xyz;corriger;chenal;pontaillac;2026-05-07;2026-06-23;;Levé de Pontaillac rangé avec les généraux : zone de chenal, comme dans Vigie et en 2023
+GENERAUX/GXF11/GXF11_2005-2008_SUD_non_validé.xyz;exclure;;;;;;Levé marqué « non validé » par les hydrographes
+GENERAUX/GXF05/GXF05_2021_05_17, 18 et 19_SP693_Coupe Blaye_Extrait GX 05 et 06 2021.xyz;exclure;;;;;;Extrait « Coupe Blaye » : morceau de feuille, remplacerait toute la feuille GXF05 dans la sélection
+GENERAUX/GXF05/GXF05_2024_SP754_2024_09_6_au_26_Extrait_GX_4_5_Coupe_Blaye.xyz;exclure;;;;;;Extrait « Coupe Blaye » : morceau de feuille, remplacerait toute la feuille GXF05 dans la sélection
+GENERAUX/GXF05/GXF05_2026_SP769_2026_02_18_au_03_12_Extrait_GX_5_6_Coupe_Blaye.xyz;exclure;;;;;;Extrait « Coupe Blaye » : morceau de feuille, remplacerait toute la feuille GXF05 dans la sélection
+GENERAUX/GXF08/GXF08_2025_complement_9m_RTK.xyz;corriger;generaux;GXF08C;;;;Complément 2025 : couvre exactement la bande non levée entre GXF08 et GXF09 (100 % des points hors des autres feuilles). Zone à part (C = complément) pour ne pas remplacer toute la feuille GXF08
+ZONE TERMINAL VERDON/SP732_2023_05_09_GxF10_mouillage de Chambrette.xyz;exclure;;;;;;Levé local d'un mouillage : morceau de feuille, remplacerait toute la feuille GXF10 dans la sélection
+ZONE TERMINAL VERDON/SP733_2023_05_24_et_25_GxF10_mouillage de_Suzac.xyz;exclure;;;;;;Levé local d'un mouillage : morceau de feuille, remplacerait toute la feuille GXF10 dans la sélection

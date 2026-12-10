@@ -1,10 +1,29 @@
 # Garonne numérique : dépendances (installées par la première cellule de chaque notebook)
+# Installation manuelle depuis un notebook : %pip install --user -r requirements.txt  puis redémarrer le noyau
+
+# Données et calcul
 numpy
 pandas
 scipy
-matplotlib
-ipywidgets
+pyarrow
+duckdb
+
+# Géographie et maillage
 pyproj
 shapely
 triangle
+
+# Accès à Vigie (bucket Google Cloud), facultatif : sans lui, le socle Giros reste utilisable
+google-cloud-storage
+
+# Affichage : cartes, graphiques, formulaires
+matplotlib
+folium
+ipywidgets
+
+# Outils à venir (repris de NOUVEAU_bathymetrie : visualiseur d'évolution, exports image)
+ipyleaflet
+pillow
+
+# Tests
 pytest

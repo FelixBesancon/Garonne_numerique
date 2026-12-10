@@ -5,8 +5,10 @@
 Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
 
 > **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
-> références verticales, fichiers TELEMAC). Les notebooks du parcours arrivent étape par étape.
-> Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md).
+> contrôles, références verticales, fichiers TELEMAC). **Étape 1 disponible** : `1_fond_a_date`.
+> Les autres notebooks du parcours arrivent étape par étape.
+> Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
+> [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
 
 ## À quoi ça sert
 
@@ -73,7 +75,8 @@ garonne-numerique/
 ├── referentiels/    zones, marégraphes, références verticales, domaines
 ├── gabarits/        modèles de fichiers TELEMAC et Lisos
 ├── preparation/     construction du socle bathymétrique
-└── tests/           tests unitaires et test de non-régression du modèle Ambès
+├── outils/          scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
+└── tests/           tests unitaires et tests de non-régression (NOUVEAU_bathymetrie, modèle Ambès)
 ```
 
 ## Conventions
@@ -88,6 +91,10 @@ garonne-numerique/
 ```bash
 python -m pytest tests -q
 ```
+
+Deux tests de non-régression s'activent avec une variable d'environnement : `GARONNE_TEST_ANCIEN_BATHY`
+(dossier NOUVEAU_bathymetrie, comparaison du fond carré par carré) et `GARONNE_TEST_AMBES` (fichiers
+du modèle Ambès v3.1).
 
 ## Historique
 

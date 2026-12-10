@@ -1,0 +1,256 @@
+"""Tests de l'étape 1 (fond à date) : un test par bug corrigé le 10/12/2026, puis la chaîne complète.
+
+Les levés sont fabriqués (socle de test dans un dossier temporaire) : aucun accès réseau ni à Vigie.
+La comparaison avec l'ancien code (NOUVEAU_bathymetrie) s'active si GARONNE_TEST_ANCIEN_BATHY
+désigne le dossier qui contient le package bathymetrie/.
+
+Lancer depuis la racine du dépôt : `python -m pytest tests -q`
+"""
+import json
+import os
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from garonne import controles as ctl
+from garonne import exports
+from garonne.fond import assemblage, catalogue, chaine, config, rapports, selection, zones
+from garonne.fond.sources import giros, vigie
+
+X0, Y0 = 419_000.0, 6_440_000.0
+
+
+# ---------------------------------------------------------------- socle de test
+def _ecrire_leve(racine: Path, famille: str, zone: str, jour: date, x, y, z, source: str):
+    dossier = racine / famille / f"zone={zone}" / f"year={jour:%Y}"
+    if famille != "generaux":
+        dossier = dossier / f"month={jour:%m}"
+    dossier.mkdir(parents=True, exist_ok=True)
+    table = pa.table({"x": x, "y": y, "z": z}).replace_schema_metadata(
+        {"debut_mesures": f"{jour:%Y-%m-%d}", "fin_mesures": f"{jour:%Y-%m-%d}", "source": source})
+    pq.write_table(table, dossier / f"{jour:%Y-%m-%d}.parquet")
+
+
+def fabriquer_socle(racine: Path) -> Path:
+    """Généraux sur 500 m × 500 m, une passe du chenal (deux levés + un levé futur), une souille."""
+    rng = np.random.default_rng(1)
+
+    def nuage(xmin, xmax, ymin, ymax, pas=2.0):
+        gx, gy = np.meshgrid(np.arange(xmin, xmax, pas), np.arange(ymin, ymax, pas))
+        x = X0 + gx.ravel() + rng.uniform(0, pas, gx.size)
+        y = Y0 + gy.ravel() + rng.uniform(0, pas, gy.size)
+        return x, y
+
+    x, y = nuage(0, 500, 0, 500, 4.0)
+    _ecrire_leve(racine, "generaux", "GXF01", date(2023, 1, 1), x, y, 6 + 0.002 * (x - X0), "GXF01_2023.xyz")
+    x, y = nuage(150, 350, 0, 500)
+    _ecrire_leve(racine, "chenal", "bacalan", date(2025, 5, 28), x, y, 6.3 + 0.002 * (x - X0), "bacalan_2025.xyz")
+    _ecrire_leve(racine, "chenal", "bacalan", date(2026, 5, 1), x, y, 6.4 + 0.002 * (x - X0), "bacalan_2026.xyz")
+    _ecrire_leve(racine, "chenal", "bacalan", date(2027, 1, 15), x, y, 7.0 + 0.002 * (x - X0), "bacalan_2027.xyz")
+    x, y = nuage(240, 270, 200, 300)
+    _ecrire_leve(racine, "souilles", "P511", date(2025, 6, 1), x, y, 11 + 0 * x, "p511_2025.xyz")
+    return racine
+
+
+@pytest.fixture
+def socle(tmp_path, monkeypatch):
+    """Socle de test, exports dans un dossier temporaire, clé Vigie absente."""
+    racine = fabriquer_socle(tmp_path / "socle")
+    monkeypatch.setenv("GARONNE_DONNEES", str(tmp_path / "data"))
+    monkeypatch.setenv("GARONNE_CLE_VIGIE", str(tmp_path / "pas_de_cle.json"))
+    monkeypatch.setattr(config, "DOSSIER_SOCLE", racine)
+    monkeypatch.setattr(config, "FICHIER_EMPRISES", tmp_path / "cache" / "emprises.parquet")
+    vigie.rafraichir()
+    return racine
+
+
+# ---------------------------------------------------------------- bug 1 : emprises
+def test_bug1_ajouter_emprises(socle):
+    cat = catalogue.construire_catalogue("socle")
+    avec = catalogue.ajouter_emprises(cat)
+    assert avec[catalogue.COLONNES_EMPRISE].notna().all().all()
+    assert config.FICHIER_EMPRISES.exists()
+    souille = avec[avec["zone_projet"] == "p511"].iloc[0]
+    assert X0 + 240 <= souille["x_min"] < souille["x_max"] <= X0 + 272
+    # Deuxième appel : tout vient du cache, même résultat
+    assert catalogue.ajouter_emprises(cat)[catalogue.COLONNES_EMPRISE].equals(avec[catalogue.COLONNES_EMPRISE])
+
+
+# ---------------------------------------------------------------- bug 2 : fichier Vigie sur deux zones
+def test_bug2_vigie_fichier_sur_deux_zones(monkeypatch):
+    consolide = pd.DataFrame({
+        "x": [1.0, 2.0, 3.0, 10.0, 11.0], "y": [0.0] * 5, "z": [5.0, 5.0, 5.0, 9.0, 9.0],
+        "zone": ["Bacalan"] * 3 + ["P511"] * 2, "famille": ["chenal"] * 3 + ["souilles"] * 2,
+        "zone_projet": ["bacalan"] * 3 + ["p511"] * 2,
+        "date_mesure": [date(2026, 9, 30)] * 5, "source": ["HYD359_deux_zones.json"] * 5})
+    monkeypatch.setattr(vigie, "_consolide", lambda: consolide)
+    leves = vigie.lister_leves()
+    assert len(leves) == 2 and leves["identifiant"].is_unique
+    for _, leve in leves.iterrows():
+        points = vigie.charger_points([leve["identifiant"]])
+        assert len(points) == leve["nb_points"]          # avant : 5 points pour chacun des deux levés
+    tous = catalogue.charger_points(leves)
+    assert len(tous) == 5
+    assert set(tous.loc[tous["z"] == 9.0, "zone_projet"]) == {"p511"}
+
+
+# ---------------------------------------------------------------- bug 3 : index de la grille
+def test_bug3_lissage_independant_de_l_index(socle):
+    cat = catalogue.construire_catalogue("socle")
+    sel = selection.selectionner(cat, "2026-06-01")
+    grille = assemblage.assembler(catalogue.charger_points(sel[sel["statut"] != selection.ABSENT]))
+    reference, bilan_ref = assemblage.lisser_transitions(grille)
+    # Même ordre des carrés, mais étiquettes d'index sans rapport avec les positions (ex. après un filtre)
+    renumerotee = grille.copy()
+    renumerotee.index = np.arange(len(grille)) * 7 + 1000
+    resultat, bilan = assemblage.lisser_transitions(renumerotee)
+    assert len(resultat) == len(reference)
+    assert np.allclose(resultat["z"], reference["z"]) and (resultat["lisse"] == reference["lisse"]).all()
+    assert reference["lisse"].sum() > 0                    # le cas teste vraiment un lissage
+
+
+# ---------------------------------------------------------------- bug 4 : sources inconnues
+def test_bug4_sources_inconnues():
+    with pytest.raises(ValueError, match="Sources inconnues"):
+        chaine.calculer("2026-06-01", sources="socle_vigi")
+    with pytest.raises(ValueError, match="Sources inconnues"):
+        catalogue.construire_catalogue("rien")
+
+
+# ---------------------------------------------------------------- bug 5 : fichier .xyz à 2 colonnes
+def test_bug5_xyz_deux_colonnes(tmp_path):
+    deux = tmp_path / "deux.xyz"
+    deux.write_text("419000 6440000\n419001 6440001\n")
+    info = giros.analyser_contenu(deux)
+    assert "colonne" in info["erreur_lecture"] and info["nb_points"] == 2
+    trois = tmp_path / "trois.xyz"
+    trois.write_text("419000 6440000 5.0\n419003 6440004 6.0\n")
+    info = giros.analyser_contenu(trois)
+    assert info["erreur_lecture"] is None and info["z_max"] == 6.0 and info["espacement_m"] == 5.0
+    vide = tmp_path / "vide.xyz"
+    vide.write_text("")
+    assert giros.analyser_contenu(vide)["erreur_lecture"]
+
+
+# ---------------------------------------------------------------- bug 6 : cellule d'écriture relançable
+def test_bug6_ajouter_chemins_relancable():
+    decisions = pd.DataFrame({"fichier": ["a.xyz", "b.xyz"], "decision": ["garder", "exclure"]})
+    gardes = pd.DataFrame({"fichier": ["a.xyz"], "chemin_socle": ["/socle/a.parquet"]})
+    une = giros.ajouter_chemins(decisions, gardes)
+    deux = giros.ajouter_chemins(une, gardes)
+    assert list(deux.columns) == ["fichier", "decision", "chemin_socle"]
+    assert deux.equals(une)
+
+
+# ---------------------------------------------------------------- bug 7 : source indisponible
+def test_bug7_source_indisponible_tracee(socle):
+    resultat = chaine.calculer("2026-06-01", sources="socle_vigie")
+    p = resultat.parametres
+    assert p["sources_utilisees"] == ["socle"]
+    assert "vigie" in p["sources_indisponibles"]
+    controle = next(c for c in resultat.controles if c.nom == "Sources des levés")
+    assert controle.statut == ctl.ATTENTION
+    # Le même fond demandé sur le socle seul ne signale rien
+    seul = chaine.calculer("2026-06-01", sources="socle")
+    assert seul.parametres["sources_indisponibles"] == {}
+
+
+# ---------------------------------------------------------------- bug 8 : numérotation du rapport
+def test_bug8_numerotation_sans_lissage(socle):
+    resultat = chaine.calculer("2026-06-01", lisser=False)
+    html = rapports.rapport_assemblage(resultat.grille, resultat.frontieres, resultat.recouvrements,
+                                       resultat.parametres)
+    assert "<h2>4. Recouvrements entre levés</h2>" in html and "<h2>6." not in html
+    avec = chaine.calculer("2026-06-01", lisser=True)
+    html = rapports.rapport_assemblage(avec.grille, avec.frontieres, avec.recouvrements, avec.parametres)
+    assert "<h2>6. Recouvrements entre levés</h2>" in html
+
+
+# ---------------------------------------------------------------- bug 9 : « quai P501 »
+@pytest.mark.parametrize("texte, attendu", [
+    ("quai P501", ("souilles", "p501", "regle")),
+    ("Quai-P511", ("souilles", "p511", "regle")),
+    ("P999", ("souilles", "p999", "regle")),
+    ("souille P998 aval", ("souilles", "souille_p998_aval", "regle")),
+    ("P501", ("souilles", "p501", "referentiel")),
+    ("Bacalan", ("chenal", "bacalan", "referentiel")),
+    ("PK5011", (None, None, None)),
+    ("n'importe quoi", (None, None, None)),
+])
+def test_bug9_zone_souille(texte, attendu):
+    assert zones.identifier_zone(texte) == attendu
+
+
+# ---------------------------------------------------------------- chaîne complète
+def test_selection_par_mode(socle):
+    cat = catalogue.construire_catalogue("socle")
+    bacalan = lambda sel: sel[sel["zone_projet"] == "bacalan"].iloc[0]
+    assert str(bacalan(selection.selectionner(cat, "2026-12-01"))["date_mesure"]) == "2026-05-01"
+    proche = bacalan(selection.selectionner(cat, "2026-12-20", mode="PROCHE"))
+    assert str(proche["date_mesure"]) == "2027-01-15" and proche["statut"] == selection.ALERTE
+
+
+def test_calculer_puis_exporter(socle):
+    resultat = chaine.calculer("2026-06-01", masquer=True)
+    fonds = exports.config.dossier_etape("fonds")
+    assert not resultat.exporte and not (fonds.exists() and any(fonds.iterdir()))  # rien d'écrit avant l'export
+    assert ctl.exportable(resultat.controles)
+    chaine.exporter(resultat)
+    d = resultat.dossier
+    assert d.parent == exports.config.dossier_etape("fonds")
+    assert d.name.startswith("20260601_socle_")
+    for nom in ("bathy_globale.parquet", "bathy_globale.xyz", "manifeste.json", "rapport.html",
+                "guide_parametres.html", "carte_emprises.html", "rapport_selection.html",
+                "rapport_assemblage.html", "selection.csv", "frontieres.csv", "recouvrements.csv",
+                "parametres.json"):
+        assert (d / nom).exists(), nom
+    manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
+    assert manifeste["etape"] == "fonds" and manifeste["controles"] and manifeste["emprise"]["x_min"] > X0
+    assert "Contrôles avant export" in (d / "rapport.html").read_text(encoding="utf-8")
+    xyz = np.loadtxt(d / "bathy_globale.xyz")
+    assert xyz.shape == (len(resultat.grille), 3)
+    # Même date et mêmes réglages : même identifiant (export remplacé) ; autre réglage : autre export
+    assert chaine.lancer("2026-06-01", masquer=True).dossier == d
+    autre = chaine.lancer("2026-06-01", masquer=False).dossier
+    assert autre != d and len(exports.lister("fonds")) == 2
+    assert chaine.dernier_export("2026-06-01").dossier == autre
+    assert len(chaine.ouvrir(d)["grille"]) == len(resultat.grille)
+
+
+def test_souille_jamais_lissee(socle):
+    resultat = chaine.calculer("2026-06-01")
+    souille = resultat.grille[resultat.grille["famille"] == "souilles"]
+    assert len(souille) and (souille["z"] == 11).all() and not souille["lisse"].any()
+
+
+def test_export_bloque_sans_carre(socle):
+    resultat = chaine.calculer("2026-06-01")
+    resultat.grille = resultat.grille.iloc[0:0]
+    from garonne.fond.controles import controler
+    resultat.controles = controler(resultat)
+    assert ctl.bilan(resultat.controles) == ctl.BLOQUANT
+    with pytest.raises(RuntimeError, match="bloquant"):
+        chaine.exporter(resultat)
+
+
+# ---------------------------------------------------------------- non-régression avec l'ancien code
+ANCIEN = os.environ.get("GARONNE_TEST_ANCIEN_BATHY")
+
+
+@pytest.mark.skipif(not ANCIEN, reason="GARONNE_TEST_ANCIEN_BATHY non défini")
+@pytest.mark.parametrize("reglages", [
+    {}, {"lisser": False}, {"masquer": True, "rayon_masquage_m": 20.0}, {"resolution_m": 2.5},
+    {"mode": "PROCHE"},
+])
+def test_non_regression_ancien_code(socle, tmp_path, reglages):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "outils"))
+    import comparer_fond_ancien
+    bilan = comparer_fond_ancien.comparer(Path(ANCIEN), "2026-12-01", dossier_socle=socle, **reglages)
+    assert bilan["identiques"], bilan
+    assert bilan["selection_identique"]
