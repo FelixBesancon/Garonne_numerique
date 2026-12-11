@@ -61,7 +61,7 @@ familles :
 | Généraux et bancs | 50 m | 30 m | 20 m | 20 à 80 m |
 | Rives et zones non sondées | 80 m | 50 m | 30 m | 30 à 100 m |
 | Progressivité | 1,3 | 1,2 | 1,15 | 1,1 à 1,4 |
-| Couches verticales | 7 | 9 | 9 | 5 à 12 |
+| Couches verticales | 7 | 9 | 12 | 5 à 12 |
 
 Sous 5 m, le fond (grille de 5 m) n'apporte plus d'information : le contrôle « Taille des mailles »
 passe à l'orange. Une maille plus fine ne sert que pour la forme d'un navire (étape 4.1).
@@ -71,6 +71,11 @@ passe à l'orange. Une maille plus fine ne sert que pour la forme d'un navire (�
 préréglages). Le pas de temps proposé vaut environ 1 s par mètre de la plus petite maille (5 s pour des
 mailles de 5 m, comme Ambès v3.1). La durée est proportionnelle à nœuds × couches × pas de temps, calée
 sur l'essai Ambès (25 694 nœuds, 9 couches, 6 480 pas : 20 min sur 4 cœurs du hub).
+
+**Aperçu local.** Après « Afficher le domaine », le notebook dessine le vrai maillage sur un carré (600 m
+de côté par défaut, position et côté réglables), recalculé à chaque changement de finesse en une fraction
+de seconde : de quoi juger un réglage avant de mailler tout le domaine. Le carré est maillé seul (ses bords
+sont des murs), donc la taille des mailles y est exacte, mais pas leur disposition au bord du carré.
 
 ### 3. La triangulation
 

@@ -244,6 +244,17 @@ def test_fond_a_plusieurs_methodes(parent, tmp_path):
     assert chaine.apercu(ancien, ZONE).fond.attrs["methode"] is None
 
 
+def test_apercu_local(parent, tmp_path):
+    """Le vrai maillage sur un carré : plus fin en Fin qu'en Économique, et rapide."""
+    ap = chaine.apercu(_fond_export(tmp_path), ZONE)
+    eco, carre, _ = chaine.apercu_local(ap, tailles.prereglage("economique"), 400, 0.0)
+    fin, _, _ = chaine.apercu_local(ap, tailles.prereglage("fin"), 400, 0.0)
+    assert 0 < eco.noeuds < fin.noeuds
+    xmin, ymin, xmax, ymax = carre.bounds
+    assert xmax - xmin == pytest.approx(400) and (fin.x >= xmin - 1e-6).all() and (fin.x <= xmax + 1e-6).all()
+    assert tailles.prereglage("fin").couches == 12
+
+
 def test_zone_hors_fleuve(parent, tmp_path):
     fond = _fond_export(tmp_path)
     loin = domaines.Zone("loin", "Loin", X0 + 50_000, Y0 + 50_000, CAP, -500, 500, 500)

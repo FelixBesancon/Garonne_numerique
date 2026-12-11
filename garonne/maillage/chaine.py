@@ -130,6 +130,29 @@ def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path
     return Apercu(fond_export, fond_local, domaine, surfaces, eau, np.c_[gx[garde], gy[garde]], pas * pas)
 
 
+# ---------------------------------------------------------------- aperçu local du maillage
+APERCU_LOCAL_COTE_M = 600.0
+
+
+def apercu_local(ap: Apercu, finesse: tailles.Finesse, cote_m: float = APERCU_LOCAL_COTE_M, s: float = 0.0):
+    """Le vrai maillage, mais seulement sur un carré de cote_m autour du point s de l'axe de la zone (en
+    quelques secondes), pour juger d'un réglage de finesse avant de tout mailler. Bords = rives et bords du
+    carré (pas de frontière ouverte). Renvoie (maillage, carré, morceau de domaine maillé)."""
+    from shapely.geometry import LineString, box
+    z = ap.domaine.zone
+    cx, cy = z.vers_xy(np.array([s]), np.array([0.0]))
+    carre = box(cx[0] - cote_m / 2, cy[0] - cote_m / 2, cx[0] + cote_m / 2, cy[0] + cote_m / 2)
+    morceau = ap.domaine.polygone.intersection(carre)
+    if morceau.is_empty:
+        raise ValueError("Pas d'eau dans le carré d'aperçu : déplacer le centre.")
+    if morceau.geom_type != "Polygon":
+        morceau = max(getattr(morceau, "geoms", [morceau]), key=lambda g: g.area)
+    champ = tailles.ChampTaille(ap.fond[["x", "y"]].to_numpy(), ap.fond["famille"].to_numpy(), finesse)
+    loin = LineString([(cx[0] + 1e7, cy[0]), (cx[0] + 1e7 + 1, cy[0])])      # aucune frontière ouverte
+    m = triangulation.mailler(morceau, loin, loin, champ)
+    return m, carre, morceau
+
+
 # ---------------------------------------------------------------- maillage complet
 @dataclass
 class Resultat:

@@ -61,7 +61,7 @@ class Finesse:
 PREREGLAGES = {
     "economique": Finesse(10.0, 25.0, 50.0, 80.0, 1.3, 7),
     "standard": Finesse(),
-    "fin": Finesse(3.0, 10.0, 20.0, 30.0, 1.15, 9),
+    "fin": Finesse(3.0, 10.0, 20.0, 30.0, 1.15, 12),        # 12 couches verticales (11/12/2026)
 }
 LIBELLES_PREREGLAGES = {"economique": "Économique", "standard": "Standard (modèle Ambès v3.1)",
                         "fin": "Fin", "expert": "Expert (réglages libres)"}
