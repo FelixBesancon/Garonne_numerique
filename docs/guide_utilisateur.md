@@ -185,4 +185,20 @@ dépôt Lisos reste orange tant qu'un essai identique n'a pas été validé à l
 
 **Pour aller plus loin** : [modelisation.md](modelisation.md).
 
+## Étape 5 : validation (`5_validation/5_validation.ipynb`)
+
+Compare un essai terminé aux marégraphes du SHOM compris dans le domaine, et rend un verdict.
+
+1. *Run → Run All Cells* : la préparation liste les essais qui ont des résultats.
+2. Dans le formulaire (section 4), choisir l'**essai**. Garder « Comparer aussi Gironde XL brut » et les
+   seuils proposés.
+3. **« Calculer l'aperçu »** : verdict, tableau des indicateurs et figures. Rien n'est écrit.
+4. **« Exporter cette validation »**, puis ouvrir le **📊 Rapport** (une page unique, à envoyer telle quelle).
+
+**Le verdict** : 🟢 favorable (tous les seuils respectés), 🟠 à revoir (le rapport dit lequel est
+dépassé), ⚪ non évaluable (pas d'observation SHOM). Un verdict favorable rend vert le dépôt Lisos fait
+avec le même modèle, à l'étape 4.
+
+**Pour aller plus loin** : [validation.md](validation.md).
+
 Félix Besançon
