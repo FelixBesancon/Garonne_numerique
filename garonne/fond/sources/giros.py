@@ -1,5 +1,5 @@
 """
-giros.py : lecture des fichiers .xyz bruts de Giros, pour preparation/construction_socle.ipynb.
+giros.py : lecture des fichiers .xyz bruts de Giros, pour 0_socle/construction_socle.ipynb.
 
 Fonctions sorties du notebook (elles y étaient écrites en ligne) pour pouvoir les tester :
 - lire_xyz(chemin)               : les points d'un fichier .xyz

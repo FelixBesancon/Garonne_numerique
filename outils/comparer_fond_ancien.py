@@ -101,6 +101,9 @@ def main():
     analyse.add_argument("--masquer", action="store_true")
     analyse.add_argument("--socle", help="dossier du socle, s'il n'est pas à l'emplacement habituel")
     a = analyse.parse_args()
+    if a.masquer:
+        print("ℹ️ Le masquage a été refait le 11/12/2026 (emprise, indépendant du lissage) : des écarts sont\n"
+              "   attendus avec --masquer. Pour vérifier l'absence de régression, comparer sans --masquer.")
     bilan = comparer(Path(a.ancien), a.date, dossier_socle=Path(a.socle).expanduser() if a.socle else None,
                      sources=a.sources, mode=a.mode, resolution_m=a.resolution,
                      lisser=not a.sans_lissage, masquer=a.masquer)

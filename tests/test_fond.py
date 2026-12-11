@@ -41,15 +41,19 @@ def fabriquer_socle(racine: Path) -> Path:
     """Généraux sur 500 m × 500 m, une passe du chenal (deux levés + un levé futur), une souille."""
     rng = np.random.default_rng(1)
 
-    def nuage(xmin, xmax, ymin, ymax, pas=2.0):
+    def nuage(xmin, xmax, ymin, ymax, pas=2.0, lignes_m=None):
+        """Sondages sur une grille irrégulière ; avec lignes_m, seulement des lignes de 4 m de large."""
         gx, gy = np.meshgrid(np.arange(xmin, xmax, pas), np.arange(ymin, ymax, pas))
+        if lignes_m:
+            garde = (gy % lignes_m) < 4
+            gx, gy = gx[garde], gy[garde]
         x = X0 + gx.ravel() + rng.uniform(0, pas, gx.size)
         y = Y0 + gy.ravel() + rng.uniform(0, pas, gy.size)
         return x, y
 
     x, y = nuage(0, 500, 0, 500, 4.0)
     _ecrire_leve(racine, "generaux", "GXF01", date(2023, 1, 1), x, y, 6 + 0.002 * (x - X0), "GXF01_2023.xyz")
-    x, y = nuage(150, 350, 0, 500)
+    x, y = nuage(150, 350, 0, 500, lignes_m=20)       # le chenal en lignes, tous les 20 m
     _ecrire_leve(racine, "chenal", "bacalan", date(2025, 5, 28), x, y, 6.3 + 0.002 * (x - X0), "bacalan_2025.xyz")
     _ecrire_leve(racine, "chenal", "bacalan", date(2026, 5, 1), x, y, 6.4 + 0.002 * (x - X0), "bacalan_2026.xyz")
     _ecrire_leve(racine, "chenal", "bacalan", date(2027, 1, 15), x, y, 7.0 + 0.002 * (x - X0), "bacalan_2027.xyz")
@@ -163,13 +167,14 @@ def test_bug7_source_indisponible_tracee(socle):
 
 # ---------------------------------------------------------------- bug 8 : numérotation du rapport
 def test_bug8_numerotation_sans_lissage(socle):
+    # sections : 1 cotes, 2 répartition, 3 masquage, 4 lissage, (5 alertes, 6 frontières), recouvrements
     resultat = chaine.calculer("2026-06-01", lisser=False)
     html = rapports.rapport_assemblage(resultat.grille, resultat.frontieres, resultat.recouvrements,
                                        resultat.parametres)
-    assert "<h2>4. Recouvrements entre levés</h2>" in html and "<h2>6." not in html
+    assert "<h2>5. Recouvrements entre levés</h2>" in html and "<h2>6." not in html and "<h2>7." not in html
     avec = chaine.calculer("2026-06-01", lisser=True)
     html = rapports.rapport_assemblage(avec.grille, avec.frontieres, avec.recouvrements, avec.parametres)
-    assert "<h2>6. Recouvrements entre levés</h2>" in html
+    assert "<h2>7. Recouvrements entre levés</h2>" in html
 
 
 # ---------------------------------------------------------------- bug 9 : « quai P501 »
@@ -208,7 +213,7 @@ def test_calculer_puis_exporter(socle):
     for nom in ("bathy_globale.parquet", "bathy_globale.xyz", "manifeste.json", "rapport.html",
                 "guide_parametres.html", "carte_emprises.html", "rapport_selection.html",
                 "rapport_assemblage.html", "selection.csv", "frontieres.csv", "recouvrements.csv",
-                "parametres.json"):
+                "masquage.csv", "parametres.json"):
         assert (d / nom).exists(), nom
     manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     assert manifeste["etape"] == "fonds" and manifeste["controles"] and manifeste["emprise"]["x_min"] > X0
@@ -245,8 +250,8 @@ ANCIEN = os.environ.get("GARONNE_TEST_ANCIEN_BATHY")
 
 @pytest.mark.skipif(not ANCIEN, reason="GARONNE_TEST_ANCIEN_BATHY non défini")
 @pytest.mark.parametrize("reglages", [
-    {}, {"lisser": False}, {"masquer": True, "rayon_masquage_m": 20.0}, {"resolution_m": 2.5},
-    {"mode": "PROCHE"},
+    {}, {"lisser": False}, {"resolution_m": 2.5}, {"mode": "PROCHE"},
+    # Le masquage a été refait le 11/12/2026 (emprise, indépendant du lissage) : écarts voulus, pas testé ici
 ])
 def test_non_regression_ancien_code(socle, tmp_path, reglages):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "outils"))
@@ -254,3 +259,55 @@ def test_non_regression_ancien_code(socle, tmp_path, reglages):
     bilan = comparer_fond_ancien.comparer(Path(ANCIEN), "2026-12-01", dossier_socle=socle, **reglages)
     assert bilan["identiques"], bilan
     assert bilan["selection_identique"]
+
+
+# ---------------------------------------------------------------- masquage par emprise (11/12/2026)
+def _grille_lignes(ecart_lignes: float, avec_souille: bool = False) -> pd.DataFrame:
+    """Généraux partout (carrés de 5 m sur 400 m × 400 m), chenal en lignes espacées de ecart_lignes."""
+    lignes = []
+    centres = np.arange(0, 400, 5.0) + 2.5
+    y_chenal = set(np.arange(2.5, 400, ecart_lignes).round(1))
+    for x in centres:
+        for y in centres:
+            if 100 < x < 300 and round(y, 1) in y_chenal:
+                lignes.append((x, y, 10.0, 1, "chenal", "bacalan"))
+            elif avec_souille and 150 < x < 200 and 150 < y < 200:
+                lignes.append((x, y, 12.0, 0, "souilles", "p511"))
+            else:
+                lignes.append((x, y, 8.0, 2, "generaux", "GXF01"))
+    return pd.DataFrame(lignes, columns=["x", "y", "z", "priorite", "famille", "zone_projet"])
+
+
+def test_masquage_emprise_comble_les_lignes():
+    g = _grille_lignes(40.0)                         # lignes du chenal tous les 40 m : trous de 35 m
+    r, bilan = assemblage.masquer_emprises(g, comblement_m=25.0)
+    gen = r[r["famille"] == "generaux"]
+    dans_emprise = (gen.x > 110) & (gen.x < 290) & (gen.y > 10) & (gen.y < 355)
+    assert not dans_emprise.any()                    # plus aucun carré de généraux entre les lignes
+    assert (gen.x < 95).sum() == (g[(g.famille == "generaux")].x < 95).sum()   # rien retiré à l'extérieur
+    assert list(bilan.columns) == ["famille", "zone_projet", "famille_prioritaire", "zone_prioritaire", "carres_masques"]
+    assert bilan.iloc[0]["zone_prioritaire"] == "bacalan" and bilan["carres_masques"].sum() == len(g) - len(r)
+    # comblement trop court pour des lignes espacées de 40 m : les trous restent
+    r2, _ = assemblage.masquer_emprises(g, comblement_m=10.0)
+    assert len(r2) > len(r) and (r2["famille"] == "generaux").sum() > (gen.shape[0] + 1000)
+
+
+def test_masquage_souille_reference():
+    g = _grille_lignes(40.0, avec_souille=True)
+    r, bilan = assemblage.masquer_emprises(g)
+    assert set(bilan["famille_prioritaire"]) == {"chenal", "souilles"}
+    # le chenal posé sur la souille est retiré, la souille reste entière (aux extrémités d'une ligne qui
+    # traverse la souille de part en part, la fermeture laisse un carré : on regarde l'intérieur)
+    sous_souille = r[(r.x > 155) & (r.x < 195) & (r.y > 150) & (r.y < 200)]
+    assert (sous_souille["famille"] == "souilles").all()
+    assert (r["famille"] == "souilles").sum() == (g["famille"] == "souilles").sum()
+
+
+def test_masquage_independant_du_lissage(socle):
+    sans = chaine.calculer("2026-06-01", lisser=False, masquer=False)
+    avec = chaine.calculer("2026-06-01", lisser=False, masquer=True)
+    assert avec.parametres["carres_masques"] > 0
+    assert len(avec.grille) == len(sans.grille) - avec.parametres["carres_masques"]
+    assert not avec.masquage.empty and set(avec.masquage["famille"]) == {"generaux"}
+    html = rapports.rapport_assemblage(avec.grille, avec.frontieres, avec.recouvrements, avec.parametres, avec.masquage)
+    assert "3. Masquage des levés secondaires" in html and "Levé prioritaire" in html

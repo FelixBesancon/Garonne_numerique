@@ -5,7 +5,7 @@ Un « recouvrement », c'est un endroit mesuré par DEUX levés (ex. une passe d
 qui déborde sur une feuille de généraux levée en 2023). Au même point, les deux profondeurs devraient
 être proches : la différence dit si les levés sont cohérents.
 
-On compare toujours la référence (le levé de la famille la plus fiable, ou à famille égale le plus
+On compare toujours la référence (le levé de la famille prioritaire, ou à famille égale le plus
 récent) à l'autre :  ecart = z_reference - z_autre
     ecart > 0 : la référence est plus profonde (ex. dragage depuis l'autre levé)
     ecart < 0 : la référence est moins profonde (ex. envasement)
@@ -69,7 +69,7 @@ def analyser(points: pd.DataFrame, resolution_m: float = assemblage.RESOLUTION_M
                a.cx, a.cy, a.z - b.z AS ecart
         FROM carres_infos a JOIN carres_infos b
           ON a.cx = b.cx AND a.cy = b.cy AND a.identifiant <> b.identifiant
-        -- a = la référence : famille plus fiable, ou même famille mais plus récent
+        -- a = la référence : famille prioritaire, ou même famille mais plus récent
         WHERE a.priorite < b.priorite
            OR (a.priorite = b.priorite AND (a.date_mesure > b.date_mesure
                OR (a.date_mesure = b.date_mesure AND a.identifiant > b.identifiant)))

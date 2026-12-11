@@ -1,0 +1,9 @@
+# 4. Modélisation (à venir)
+
+- `4_modelisation.ipynb` : assemble un maillage (étape 2) et des forçages (étape 3) en un modèle
+  TELEMAC-3D, soit pour un **essai sur le hub**, soit en **dépôt à pousser sur GitLab** pour Lisos.
+- `4.1_modelisation_navire.ipynb` : la même chose, avec la présence d'un navire à quai.
+
+Exports : `~/data/garonne/4_modelisation/essais/` et `~/data/garonne/4_modelisation/lisos/`.
+
+Félix Besançon

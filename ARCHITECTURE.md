@@ -29,15 +29,20 @@ Principe directeur : **on ajoute et on recadre, on n'enlève aucune fonctionnali
 Chaque notebook part du livrable du précédent, propose ses réglages par formulaire (widgets), montre
 un aperçu et des contrôles avant d'exporter, puis donne un lien vers ce qu'il a produit.
 
+Chaque étape a son dossier à la racine du dépôt (`0_socle/`, `1_bathymetrie/`, `2_maillage/`…), et
+ses exports un dossier du même nom sous `~/data/garonne/` : on suit le parcours dans l'ordre des
+numéros (organisation du 11/12/2026).
+
 | N° | Notebook | Part de | Livrable |
 |---|---|---|---|
-| 1 | `1_fond_a_date` | levés socle Giros et Vigie | un **fond** : grille de 5 m à une date |
-| 2 | `2_maillage` | un fond | un **maillage** TELEMAC pour une zone |
-| 3 | `3_forcages` | un maillage et une période | des **forçages** : bords, météo, recalage SHOM |
-| 4 | `4_modelisation` | un maillage et des forçages | un **modèle d'essai** ou un **dépôt Lisos** |
-| 4.1 | `4.1_modelisation_navire` | idem, plus un scénario navire | la même chose, avec la trace du navire |
-| 5 | `5_validation` | les résultats d'un modèle d'essai | un **rapport de validation** (HTML unique) |
-| 0 | `0_nettoyage` | tous les exports | inventaire et suppression des exports et de leurs rapports |
+| 0 | `0_socle/construction_socle` | fichiers .xyz téléchargés de Giros | le **socle** des levés (à refaire après chaque téléchargement) |
+| 1 | `1_bathymetrie/1_fond_a_date` | levés socle Giros et Vigie | un **fond** : grille de 5 m à une date |
+| 2 | `2_maillage/2_maillage` | un fond | un **maillage** TELEMAC pour une zone |
+| 3 | `3_forcages/3_forcages` | un maillage et une période | des **forçages** : bords, météo, recalage SHOM |
+| 4 | `4_modelisation/4_modelisation` | un maillage et des forçages | un **modèle d'essai** ou un **dépôt Lisos** |
+| 4.1 | `4_modelisation/4.1_modelisation_navire` | idem, plus un scénario navire | la même chose, avec la trace du navire |
+| 5 | `5_validation/5_validation` | les résultats d'un modèle d'essai | un **rapport de validation** (HTML unique) |
+| outil | `outils/nettoyage` | tous les exports | inventaire et suppression des exports et de leurs rapports |
 
 Le notebook 4.1 n'est pas une étape de plus : c'est une variante du 4, qui ajoute le navire.
 
@@ -96,7 +101,7 @@ Avant toute suppression, le notebook affiche la liste exacte et demande une conf
 Le projet distingue deux sortes de notebooks :
 
 - **les notebooks du parcours** (0 à 5) : permanents, à formulaire, ils produisent un export ;
-- **les notebooks d'étude** (dossier `notebooks/etudes/`) : ponctuels, ils répondent à une question
+- **les notebooks d'étude** (dossier `etudes/` de l'étape concernée, par exemple `1_bathymetrie/etudes/`) : ponctuels, ils répondent à une question
   précise sur un réglage, sans rien exporter ni modifier le code.
 
 Pour éviter toute confusion entre les deux « validations » du projet :
@@ -127,24 +132,23 @@ Tous les notebooks du projet, parcours et études, suivent la même présentatio
 
 ```
 garonne-numerique/
-├── README.md                    présentation et démarrage rapide
+├── README.md                    présentation
+├── DEMARRAGE.md                 pas à pas à partir de zéro : installation, clés, ordre des notebooks
 ├── ARCHITECTURE.md              ce document
 ├── docs/
-│   ├── guide_utilisateur.md     guide pas à pas, pour la capitainerie et le bureau d'études
+│   ├── guide_utilisateur.md     utilisation de chaque notebook
 │   ├── conventions.md           références verticales, unités, repères, heures
 │   ├── fond_a_date.md           étape 1 : méthode, limites, corrections (ex-README de NOUVEAU_bathymetrie)
 │   ├── maillage.md              étape 2 : domaine, finesse, triangulation, fond aux nœuds, contrôles
 │   └── historique.md            versions du modèle Ambès, décisions prises
-├── notebooks/
-│   ├── 0_nettoyage.ipynb
-│   ├── 1_fond_a_date.ipynb
-│   ├── 2_maillage.ipynb
-│   ├── 3_forcages.ipynb
-│   ├── 4_modelisation.ipynb
-│   ├── 4.1_modelisation_navire.ipynb
-│   ├── 5_validation.ipynb
-│   └── etudes/                  notebooks d'étude ponctuels (voir section 2.3)
-│       └── etude_masquage_generaux.ipynb
+├── 0_socle/                     construction_socle.ipynb, corrections_giros.csv (rarement)
+├── 1_bathymetrie/               1_fond_a_date.ipynb
+│   └── etudes/                  notebooks d'étude ponctuels (voir section 2.3) : etude_masquage_generaux
+├── 2_maillage/                  2_maillage.ipynb
+├── 3_forcages/                  3_forcages.ipynb
+├── 4_modelisation/              4_modelisation.ipynb, 4.1_modelisation_navire.ipynb
+├── 5_validation/                5_validation.ipynb
+├── outils/                      nettoyage.ipynb, scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
 ├── garonne/                     le package Python
 │   ├── config.py                chemins, lecture du fichier .env
 │   ├── exports.py               manifestes, liens, inventaire (commun à toutes les étapes)
@@ -158,8 +162,6 @@ garonne-numerique/
 │   └── rapports/                pièces communes des rapports HTML
 ├── referentiels/                zones des levés, bibliothèque de domaines (domaines.json), marégraphes
 ├── gabarits/                    fichier de calcul TELEMAC, lisos.json, .lisos.toml, README de dépôt
-├── preparation/                 construction du socle (deux corrections, dossiers lus dans le .env)
-├── outils/                      scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
 ├── tests/                       tests unitaires, non-régression NOUVEAU_bathymetrie et Ambès v3.1
 ├── .env.exemple                 modèle du fichier de configuration locale (sans secret)
 └── requirements.txt
@@ -169,13 +171,13 @@ garonne-numerique/
 
 ```
 ~/data/garonne/
-├── 1_fonds/          AAAAMMJJ_<sources>_<id>/
-├── 2_maillages/      <zone>_<préréglage>_<id>/
+├── 1_bathymetrie/          AAAAMMJJ_<sources>_<id>/
+├── 2_maillage/      <zone>_<préréglage>_<id>/
 ├── 3_forcages/       <zone>_AAAAMMJJ_<id>/
-├── 4_modeles/
+├── 4_modelisation/
 │   ├── essais/       <zone>_AAAAMMJJ_<id>/
 │   └── lisos/        <zone>_AAAAMMJJ_<id>/
-├── 5_validations/    <id du modèle>/
+├── 5_validation/    <id du modèle>/
 └── cache/            données téléchargées (modèle parent, SHOM, météo, IGN), purgeables
 ```
 
@@ -292,7 +294,7 @@ sans secret) sert de modèle. Aucun secret n'est jamais copié dans un export ni
 1. Socle commun : configuration, manifestes et liens, références verticales, lecture et écriture TELEMAC.
 2. Reprise de la chaîne bathymétrique en notebook 1, sans perte de fonction.
 3. Notebooks 2, 3 et 4, jusqu'au **test de non-régression** : regénérer le modèle Ambès v3.1 à l'identique.
-4. Notebook 5 (rapport HTML unique), notebook 0 (nettoyage).
+4. Notebook 5 (rapport HTML unique), notebook de nettoyage (`outils/`).
 5. Météo, complément IGN des parties découvrantes.
 6. Notebook 4.1 et lien avec Tension d'amarres.
 7. Documentation utilisateur.

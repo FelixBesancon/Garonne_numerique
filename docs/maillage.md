@@ -1,6 +1,6 @@
 # Étape 2 : maillage
 
-Documentation de l'étape 2 du parcours Garonne numérique (`notebooks/2_maillage.ipynb`, code dans
+Documentation de l'étape 2 du parcours Garonne numérique (`2_maillage/2_maillage.ipynb`, code dans
 `garonne/maillage/`).
 
 ## À quoi ça sert
@@ -29,7 +29,7 @@ conditions aux limites.
                          ▼
  5. CONTRÔLES    controles.py     voyants vert / orange / rouge, AVANT l'export
                          ▼
- 6. EXPORT       chaine.py + rapport.py   ~/data/garonne/2_maillages/<zone>_<préréglage>_<id>/
+ 6. EXPORT       chaine.py + rapport.py   ~/data/garonne/2_maillage/<zone>_<préréglage>_<id>/
 ```
 
 ### 1. Le domaine
@@ -113,7 +113,7 @@ c'est l'indicateur de fiabilité du fond (`controle_fond.slf`, à ouvrir dans QG
 ## Ce que contient un export
 
 ```
-~/data/garonne/2_maillages/<zone>_<préréglage>_<id>/
+~/data/garonne/2_maillage/<zone>_<préréglage>_<id>/
 ├── geometrie.slf        maillage et fond (BOTTOM, cote IGN69) : fichier de géométrie de TELEMAC
 ├── conditions.cli       rives 2 2 2, sections amont et aval 5 6 6 (cote et vitesses imposées)
 ├── controle_fond.slf    BOTTOM, PROFONDEUR ZH, DIST SONDAGE, ORIGINE FOND, TAILLE CIBLE
