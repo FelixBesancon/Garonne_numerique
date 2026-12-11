@@ -63,6 +63,28 @@ class Maillage:
         return np.array([np.sin(c), np.cos(c)])
 
     @property
+    def complet(self) -> bool:
+        return self.zone.get("type") == "complet"
+
+    @property
+    def directions(self):
+        """Direction « vers l'aval » des débits : l'axe de la zone pour un tronçon ; pour le domaine complet,
+        la normale de chaque frontière, sortante en mer et entrante pour les fleuves (positif vers la mer)."""
+        if not self.complet:
+            return self.axe_aval
+        centre = np.array([self.x.mean(), self.y.mean()])
+        sortie = []
+        for nom, s in zip(self.noms, self.sections):
+            a, b = np.array([self.x[s[0]], self.y[s[0]]]), np.array([self.x[s[-1]], self.y[s[-1]]])
+            t = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+            n = np.array([t[1], -t[0]])
+            vers_exterieur = n @ ((a + b) / 2 - centre) > 0
+            if vers_exterieur != (nom == "mer"):
+                n = -n
+            sortie.append(n)
+        return np.array(sortie)
+
+    @property
     def centre(self) -> tuple[float, float]:
         return self.zone["centre_x"], self.zone["centre_y"]
 
@@ -188,7 +210,8 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
             f"La simulation du parent ({simulation.libelle()}) ne couvre pas la période : départ {depart:%d/%m %H:%M}, "
             f"fin {fin:%d/%m %H:%M} UTC (temps du parent lu : {deform.t_parent.min():%d/%m %H:%M} à "
             f"{deform.t_parent.max():%d/%m %H:%M}). Déposer une simulation qui commence plus tôt.")
-    c = cond_mod.construire(simulation, deform, m.sections, m.noms, m.x, m.y, m.fond, m.axe_aval,
+    c = cond_mod.construire(simulation, deform, m.sections, m.noms, m.x, m.y, m.fond, m.directions,
+                            retouches=not m.complet,
                             nplan=int(m.export.manifeste.get("couches_verticales", 0)) or None)
     res = Resultat(m, simulation, rec, deform, c, debut_interet, fin, chauffe_h, z_parent, z_shom)
     res.controles = controler(res)
@@ -200,9 +223,17 @@ def controler(res: Resultat) -> list[Controle]:
     c, rec = res.conditions, res.recalage
     liste = [Controle("Simulation du parent", OK, f"{res.simulation.libelle()} ; départ {res.depart:%d/%m %H:%M}, "
                       f"fin {res.fin:%d/%m %H:%M} UTC ({(res.fin - res.depart).total_seconds() / 3600:.1f} h)")]
-    if rec.mode == "aucun":
-        liste.append(Controle("Recalage SHOM", ATTENTION, "aucun : Gironde XL est en avance sur la marée et son marnage "
-                                                          "est trop grand en amont de Pauillac"))
+    complet = res.maillage.complet
+    if complet and rec.mode != "aucun":
+        liste.append(Controle("Recalage SHOM", ATTENTION,
+                              "domaine complet : les frontières sont celles de Gironde XL (marée en mer, débits des "
+                              "fleuves) ; recaler sur un seul marégraphe déformerait la marée imposée en mer. "
+                              "Mode « aucun » conseillé ; la validation (étape 5) compare ensuite à tous les marégraphes"))
+    elif rec.mode == "aucun":
+        liste.append(Controle("Recalage SHOM", OK if complet else ATTENTION,
+                              "aucun : frontières de Gironde XL, imposées telles quelles" if complet else
+                              "aucun : Gironde XL est en avance sur la marée et son marnage est trop grand en amont "
+                              "de Pauillac"))
     else:
         liste.append(Controle("Recalage SHOM", OK if len(rec.paires) else ATTENTION,
                               f"{rec_mod.MODES[rec.mode]} ; {rec.source} ; avance PM {rec.avance_PM:.0f} min, "
@@ -222,6 +253,12 @@ def controler(res: Resultat) -> list[Controle]:
     liste.append(Controle("Vitesses imposées", ATTENTION if vmax > VITESSE_ALERTE else OK, f"jusqu'à {vmax:.2f} m/s"))
     for nom in c.noms:
         fq = c.facteur_vitesses[nom]
+        if complet:
+            liste.append(Controle(f"Débit section {nom}", OK,
+                                  "sans objet en mer (marée de Gironde XL imposée telle quelle)" if nom == "mer" else
+                                  f"jusqu'à {c.debit_impose[nom].abs().max():.0f} m3/s (vitesses de Gironde XL imposées "
+                                  f"telles quelles, frontière du parent)"))
+            continue
         bute = float(((fq <= cond_mod.FACTEUR_DEBIT_MIN + 1e-9) | (fq >= cond_mod.FACTEUR_DEBIT_MAX - 1e-9)).mean())
         liste.append(Controle(f"Débit section {nom}", ATTENTION if bute > 0.1 else OK,
                               f"visé jusqu'à {c.debit_vise[nom].abs().max():.0f} m3/s ; facteur sur les vitesses médian "
@@ -261,6 +298,8 @@ def figure_debits(res: Resultat):
     c = res.conditions
     fig, ax = plt.subplots(figsize=(12, 4))
     for nom, couleur in zip(c.noms, ("#c0392b", "#1f6fb2", "#2e8b57")):
+        if res.maillage.complet and nom == "mer":       # sans objet : la marée de Gironde XL, en mer
+            continue
         ax.plot(c.debit_vise[nom].index, c.debit_vise[nom], color=couleur, lw=1, ls="--", label=f"{nom} : visé")
         ax.plot(c.debit_impose[nom].index, c.debit_impose[nom], color=couleur, lw=2, label=f"{nom} : imposé")
     ax.axhline(0, color="#999", lw=.8)

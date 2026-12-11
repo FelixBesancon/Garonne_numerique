@@ -40,7 +40,7 @@ def _angle_section_rive(resultat, code: int) -> float:
         pts = [contour[k]]
         for _ in range(5):
             k = (k + sens) % n
-            if mq[k] in (AMONT, AVAL):
+            if mq[k] >= AMONT:
                 break
             pts.append(contour[k])
         if len(pts) < 2:
@@ -87,27 +87,29 @@ def controler(resultat) -> list[Controle]:
 
     # Sections ouvertes
     details, statut = [], OK
-    for nom, code, ligne in (("amont", AMONT, resultat.domaine.section_amont), ("aval", AVAL, resultat.domaine.section_aval)):
+    for k, (nom, ligne) in enumerate(resultat.domaine.ouvertes):
+        code = AMONT + k
         nb_noeuds = int((m.marque == code).sum())
         if nb_noeuds < 2:
             statut = BLOQUANT
             details.append(f"section {nom} absente")
             continue
         angle = _angle_section_rive(resultat, code)
-        if np.isfinite(angle) and angle < ANGLE_SECTION_MIN:
+        if np.isfinite(angle) and angle < ANGLE_SECTION_MIN and not zone.complet:
             statut = ATTENTION if statut == OK else statut
         details.append(f"{nom} : {ligne.length:.0f} m, {nb_noeuds} nœuds, angle avec les rives {angle:.0f}°")
-    liste.append(Controle("Sections ouvertes en travers", statut, " ; ".join(details)))
+    liste.append(Controle("Sections ouvertes en travers" if not zone.complet else "Frontières ouvertes de Gironde XL",
+                          statut, " ; ".join(details)))
 
     # Frontières liquides
     nb_front = len(resultat.frontieres)
-    liste.append(Controle("Frontières liquides", OK if nb_front == 2 else BLOQUANT,
+    liste.append(Controle("Frontières liquides", OK if nb_front == len(resultat.domaine.ouvertes) else BLOQUANT,
                           " ; ".join(f"{k + 1} = {fr['nom']} ({fr['noeuds']} nœuds)" for k, fr in enumerate(resultat.frontieres))
                           or "aucune"))
 
     # Fond : part des nœuds loin des sondages, dans la zone d'intérêt
     s, _ = zone.vers_sd(m.x, m.y)
-    interet = (s >= zone.s_min) & (s <= zone.s_max)
+    interet = np.ones(m.noeuds, bool) if zone.complet else (s >= zone.s_min) & (s <= zone.s_max)
     part_parent = float((f.origine[interet] == fond_mod.ORIGINE_PARENT).mean()) if interet.any() else 0.0
     parts = f.parts()
     liste.append(Controle("Fond aux nœuds", ATTENTION if part_parent > PART_PARENT_ALERTE else OK,

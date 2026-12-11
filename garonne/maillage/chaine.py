@@ -87,11 +87,15 @@ class Apercu:
     eau: object = None
     grille_xy: np.ndarray | None = None      # points réguliers dans le domaine, pour l'estimation
     aire_point_m2: float = 0.0
+    loin: object = None                      # domaine complet : taille de Gironde XL loin des sondages
+
+    def champ(self, finesse: tailles.Finesse) -> tailles.ChampTaille:
+        return tailles.ChampTaille(self.fond[["x", "y"]].to_numpy(), self.fond["famille"].to_numpy(), finesse,
+                                   loin=self.loin)
 
     def estimation(self, finesse: tailles.Finesse) -> tailles.Estimation:
         """Nombre de nœuds et coût estimés pour cette finesse (une fraction de seconde)."""
-        champ = tailles.ChampTaille(self.fond[["x", "y"]].to_numpy(), self.fond["famille"].to_numpy(), finesse)
-        return tailles.estimer_champ(self.grille_xy, self.aire_point_m2, champ, self.surfaces_m2)
+        return tailles.estimer_champ(self.grille_xy, self.aire_point_m2, self.champ(finesse), self.surfaces_m2)
 
     @property
     def couverture(self) -> float:
@@ -105,7 +109,8 @@ def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path
     """Découpe le domaine et calcule les surfaces par famille (quelques secondes, rien n'est écrit)."""
     chemin_parent = str(chemin_parent or geometrie_parent())
     eau = domaines.contour_parent(chemin_parent)
-    domaine = domaines.decouper(zone, eau)
+    domaine = (domaines.domaine_complet(zone, eau, chemin_parent) if zone.complet
+               else domaines.decouper(zone, eau))
     fond = charger_fond(fond_export, methode) if fond is None else fond
     r = fond.attrs.get("resolution_m", 5.0)
     xmin, ymin, xmax, ymax = domaine.polygone.bounds
@@ -127,7 +132,47 @@ def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path
     fond_local = fond[(fond.x >= xmin - marge) & (fond.x <= xmax + marge)
                       & (fond.y >= ymin - marge) & (fond.y <= ymax + marge)].reset_index(drop=True)
     fond_local.attrs = dict(fond.attrs)
-    return Apercu(fond_export, fond_local, domaine, surfaces, eau, np.c_[gx[garde], gy[garde]], pas * pas)
+    return Apercu(fond_export, fond_local, domaine, surfaces, eau, np.c_[gx[garde], gy[garde]], pas * pas,
+                  loin=_tailles_parent(chemin_parent) if zone.complet else None)
+
+
+@lru_cache(maxsize=2)
+def _tailles_parent(chemin: str):
+    """Taille des mailles de Gironde XL en tout point (longueur moyenne des arêtes du nœud le plus proche)."""
+    from scipy.spatial import cKDTree
+    s = selafin.Selafin.ouvrir(chemin)
+    n = s.npoin2
+    t = s.triangles_2d()
+    a = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    long_ = np.hypot(s.x[a[:, 0]] - s.x[a[:, 1]], s.y[a[:, 0]] - s.y[a[:, 1]])
+    somme = np.bincount(a.ravel(), weights=np.repeat(long_, 2), minlength=n)
+    nombre = np.bincount(a.ravel(), minlength=n)
+    taille = somme / np.maximum(nombre, 1)
+    arbre = cKDTree(np.c_[s.x[:n], s.y[:n]])
+    return lambda x, y: taille[arbre.query(np.c_[np.ravel(x), np.ravel(y)])[1]]
+
+
+# ---------------------------------------------------------------- aperçu local du maillage
+APERCU_LOCAL_COTE_M = 600.0
+
+
+def apercu_local(ap: Apercu, finesse: tailles.Finesse, cote_m: float = APERCU_LOCAL_COTE_M, s: float = 0.0):
+    """Le vrai maillage, mais seulement sur un carré de cote_m autour du point s de l'axe de la zone (en
+    quelques secondes), pour juger d'un réglage de finesse avant de tout mailler. Bords = rives et bords du
+    carré (pas de frontière ouverte). Renvoie (maillage, carré, morceau de domaine maillé)."""
+    from shapely.geometry import LineString, box
+    z = ap.domaine.zone
+    cx, cy = z.vers_xy(np.array([s]), np.array([0.0]))
+    carre = box(cx[0] - cote_m / 2, cy[0] - cote_m / 2, cx[0] + cote_m / 2, cy[0] + cote_m / 2)
+    morceau = ap.domaine.polygone.intersection(carre)
+    if morceau.is_empty:
+        raise ValueError("Pas d'eau dans le carré d'aperçu : déplacer le centre.")
+    if morceau.geom_type != "Polygon":
+        morceau = max(getattr(morceau, "geoms", [morceau]), key=lambda g: g.area)
+    champ = ap.champ(finesse)
+    loin = LineString([(cx[0] + 1e7, cy[0]), (cx[0] + 1e7 + 1, cy[0])])      # aucune frontière ouverte
+    m = triangulation.mailler(morceau, loin, loin, champ)
+    return m, carre, morceau
 
 
 # ---------------------------------------------------------------- maillage complet
@@ -172,9 +217,11 @@ def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
     """Maille le domaine, calcule le fond aux nœuds et les conditions aux limites. Rien n'est écrit."""
     chemin_parent = Path(chemin_parent or geometrie_parent())
     fond = ap.fond
-    champ = tailles.ChampTaille(fond[["x", "y"]].to_numpy(), fond["famille"].to_numpy(), finesse)
+    champ = ap.champ(finesse)
     d = ap.domaine
-    m = triangulation.mailler(d.polygone, d.section_amont, d.section_aval, champ)
+    codes = {triangulation.AMONT + k: ligne for k, (_, ligne) in enumerate(d.ouvertes)}
+    noms = {triangulation.AMONT + k: nom for k, (nom, _) in enumerate(d.ouvertes)}
+    m = triangulation.mailler(d.polygone, None, None, champ, ouvertes=codes)
 
     px, py, pc = _parent(str(chemin_parent))
     f = fond_mod.fond_aux_noeuds(m.x, m.y, fond.x.to_numpy(), fond.y.to_numpy(), fond.z.to_numpy(),
@@ -182,11 +229,11 @@ def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
 
     contour = triangulation.contour_ordonne(m)
     tous = np.concatenate(contour)
-    types = ["cote_vitesses" if q in (triangulation.AMONT, triangulation.AVAL) else "mur" for q in m.marque[tous]]
+    types = ["cote_vitesses" if q in codes else "mur" for q in m.marque[tous]]
     frontieres = []
     for debut, fin, _ in cli.frontieres_liquides(types):
         code = int(m.marque[tous[debut]])
-        frontieres.append({"rang": len(frontieres) + 1, "nom": NOMS_FRONTIERES.get(code, "?"),
+        frontieres.append({"rang": len(frontieres) + 1, "nom": noms.get(code, "?"),
                            "premier_rang_cli": debut + 1, "dernier_rang_cli": fin + 1, "noeuds": fin - debut + 1,
                            "type_cli": "cote_vitesses"})
 
@@ -207,10 +254,10 @@ def nom_export(resultat: Resultat) -> str:
 def _geojson(resultat: Resultat) -> dict:
     d = resultat.domaine
     z = d.zone
-    xi, yi = z.vers_xy([z.s_min, z.s_max, z.s_max, z.s_min, z.s_min], [-3000, -3000, 3000, 3000, -3000])
-    interet = shapely.geometry.Polygon(np.c_[xi, yi]).intersection(d.polygone)
-    objets = [("domaine", d.polygone), ("section amont", d.section_amont), ("section aval", d.section_aval),
-              ("zone d'intérêt", interet)]
+    objets = [("domaine", d.polygone)] + [(f"section {nom}", ligne) for nom, ligne in d.ouvertes]
+    if not z.complet:
+        xi, yi = z.vers_xy([z.s_min, z.s_max, z.s_max, z.s_min, z.s_min], [-3000, -3000, 3000, 3000, -3000])
+        objets.append(("zone d'intérêt", shapely.geometry.Polygon(np.c_[xi, yi]).intersection(d.polygone)))
     return {"type": "FeatureCollection",
             "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2154"}},
             "features": [{"type": "Feature", "properties": {"nom": nom}, "geometry": mapping(g)} for nom, g in objets]}
@@ -251,7 +298,7 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
         repartition_couches="resserrées près du fond, raison 1,2 (Gironde XL, user_mesh_transf.f)",
         pas_de_temps_propose_s=est.pas_de_temps_s, minutes_48h_estimees=round(est.minutes_48h, 1),
         frontieres_liquides=resultat.frontieres,
-        sections={"amont": list(resultat.domaine.section_amont.coords), "aval": list(resultat.domaine.section_aval.coords)},
+        sections={nom: list(ligne.coords) for nom, ligne in resultat.domaine.ouvertes},
         origine_coordonnees=origine,
         fond={"id": fond_id, "dossier": str(resultat.apercu.fond_export.dossier), "methode": methode or "bathy_globale",
               "parts_origine": f.parts()},

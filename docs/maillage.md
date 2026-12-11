@@ -44,8 +44,22 @@ Les rives viennent du contour du modèle parent : on reconstitue la zone en eau 
 îles), puis on garde la partie comprise entre les deux sections qui contient le centre de la zone. Les
 îles sont conservées comme des trous du maillage.
 
-La bibliothèque de zones est `referentiels/domaines.json`. Elle contient pour l'instant la zone du
-modèle Ambès v3.1 (`ambes_501_512`) ; on y ajoute une zone en recopiant le même format.
+La bibliothèque de zones est `referentiels/domaines.json`. Elle contient la zone du modèle Ambès v3.1
+(`ambes_501_512`) et l'estuaire complet ; on y ajoute une zone en recopiant le même format.
+
+**Estuaire complet** (zone `estuaire_complet`, type `complet`). Le domaine est tout celui de Gironde XL,
+avec ses propres frontières ouvertes, lues dans son fichier de conditions aux limites `girgc93.cli`
+(rangé à côté de la géométrie, ou `GARONNE_CLI_PARENT`) : **la mer** (la plus longue), **la Garonne**
+(la plus au sud) et **la Dordogne**. Loin des sondages, la taille des mailles suit celle de Gironde XL
+(jamais plus fine que le réglage « Rives ») : au large, les mailles font plusieurs kilomètres, comme dans
+Gironde XL. Aux étapes suivantes : les forçages imposent les cotes et vitesses de Gironde XL **telles
+quelles** à ses propres frontières (recalage « aucun » proposé, pas d'ajustement de débit), et la
+validation compare l'essai à tous les marégraphes du domaine.
+
+**La carte.** Le formulaire montre la zone sur une carte (OpenStreetMap ou orthophoto IGN) : contour en
+eau de Gironde XL, centre, axe et zone d'intérêt, puis le domaine et ses frontières ouvertes. Pour une
+zone personnalisée, mode « Clic = centre », cliquer sur le poste ou le tronçon, puis cliquer un peu plus
+en aval : le centre et le cap se remplissent ; la zone d'intérêt et la marge se règlent dans le formulaire.
 
 ### 2. La finesse
 
@@ -61,7 +75,7 @@ familles :
 | Généraux et bancs | 50 m | 30 m | 20 m | 20 à 80 m |
 | Rives et zones non sondées | 80 m | 50 m | 30 m | 30 à 100 m |
 | Progressivité | 1,3 | 1,2 | 1,15 | 1,1 à 1,4 |
-| Couches verticales | 7 | 9 | 9 | 5 à 12 |
+| Couches verticales | 7 | 9 | 12 | 5 à 12 |
 
 Sous 5 m, le fond (grille de 5 m) n'apporte plus d'information : le contrôle « Taille des mailles »
 passe à l'orange. Une maille plus fine ne sert que pour la forme d'un navire (étape 4.1).
@@ -71,6 +85,11 @@ passe à l'orange. Une maille plus fine ne sert que pour la forme d'un navire (�
 préréglages). Le pas de temps proposé vaut environ 1 s par mètre de la plus petite maille (5 s pour des
 mailles de 5 m, comme Ambès v3.1). La durée est proportionnelle à nœuds × couches × pas de temps, calée
 sur l'essai Ambès (25 694 nœuds, 9 couches, 6 480 pas : 20 min sur 4 cœurs du hub).
+
+**Aperçu local.** Après « Afficher le domaine », le notebook dessine le vrai maillage sur un carré (600 m
+de côté par défaut, position et côté réglables), recalculé à chaque changement de finesse en une fraction
+de seconde : de quoi juger un réglage avant de mailler tout le domaine. Le carré est maillé seul (ses bords
+sont des murs), donc la taille des mailles y est exacte, mais pas leur disposition au bord du carré.
 
 ### 3. La triangulation
 

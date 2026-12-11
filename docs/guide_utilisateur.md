@@ -58,6 +58,8 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 
 ## Principes communs à tous les notebooks
 
+- Les cellules de code sont repliées (cliquer sur la barre à gauche pour les déplier) ; les explications
+  sont dépliées.
 - On ouvre le notebook, puis *Run → Run All Cells* : la première cellule installe ce qui manque et
   demande, si besoin, de redémarrer le noyau.
 - Les notebooks ont tous la même présentation : une introduction (ce que produit le notebook, mode
