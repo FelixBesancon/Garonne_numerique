@@ -20,9 +20,14 @@ def _cadre(ax, zone, x, y, titre):
     ax.tick_params(labelsize=8)
 
 
+COULEURS_OUVERTES = ("#c0392b", "#1f6fb2", "#2e8b57", "#8e44ad")
+
+
 def _zone_interet(ax, zone, polygone=None):
-    """Contour de la zone d'intérêt (limité au domaine s'il est donné)."""
+    """Contour de la zone d'intérêt (limité au domaine s'il est donné) ; rien pour le domaine complet."""
     from shapely.geometry import Polygon
+    if getattr(zone, "complet", False):
+        return
     x, y = zone.vers_xy([zone.s_min, zone.s_max, zone.s_max, zone.s_min], [-5000, -5000, 5000, 5000])
     interet = Polygon(np.c_[x, y])
     if polygone is not None:
@@ -48,8 +53,8 @@ def figure_domaine(domaine, fond, eau=None, taille=(9, 8)):
     ax.plot(*domaine.polygone.exterior.xy, color="k", lw=1.2, label="domaine")
     for ile in domaine.polygone.interiors:
         ax.plot(*ile.xy, color="k", lw=1)
-    ax.plot(*domaine.section_amont.xy, color="#c0392b", lw=3, label="section amont")
-    ax.plot(*domaine.section_aval.xy, color="#1f6fb2", lw=3, label="section aval")
+    for (nom, ligne), couleur in zip(domaine.ouvertes, COULEURS_OUVERTES):
+        ax.plot(*ligne.xy, color=couleur, lw=3, label=f"frontière ouverte : {nom}")
     _zone_interet(ax, domaine.zone, domaine.polygone)
     ax.plot(*domaine.zone.centre, "k+", ms=12)
     ax.set_xlim(xmin, xmax)

@@ -68,8 +68,15 @@ def _largeurs(x, y):
 
 
 def construire(sim: parent_mod.Simulation, deform: Deformation, sections: list, noms: list,
-               x_noeuds, y_noeuds, fond_noeuds, axe_aval, nplan: int | None = None) -> Conditions:
-    """Les conditions aux sections, aux instants deform.tau, sur nplan plans (par défaut ceux du parent)."""
+               x_noeuds, y_noeuds, fond_noeuds, axe_aval, nplan: int | None = None,
+               retouches: bool = True) -> Conditions:
+    """Les conditions aux sections, aux instants deform.tau, sur nplan plans (par défaut ceux du parent).
+
+    axe_aval : direction « vers l'aval » des débits, un vecteur pour toutes les sections (tronçon) ou
+    une liste, un par section (domaine complet : normale de chaque frontière, orientée vers la mer).
+    retouches : réduire la vitesse sur les bancs et ajuster le débit de chaque section sur celui du parent
+    (tronçon). Faux pour le domaine complet : ses frontières sont celles de Gironde XL, imposées telles
+    quelles (les débits sont seulement calculés pour le rapport)."""
     noeuds = [n for s in sections for n in s]
     xb, yb = np.asarray(x_noeuds)[noeuds], np.asarray(y_noeuds)[noeuds]
     fond = np.asarray(fond_noeuds)[noeuds]
@@ -88,16 +95,20 @@ def construire(sim: parent_mod.Simulation, deform: Deformation, sections: list, 
 
     # 3. bancs : vitesse réduite sous 1 m d'eau chez nous
     fac = np.clip((Z[:, -1, :] - fond[None, :]) / PROFONDEUR_PLEINE_VITESSE_M, 0, 1)
+    if not retouches:
+        fac = np.ones_like(fac)
     U *= fac[:, None, :]
     V *= fac[:, None, :]
 
     # 4. débit de chaque section ajusté sur celui du parent (corrigé du marnage et du temps)
-    es = np.asarray(axe_aval, float)
-    un_parent = _moyenne_verticale(Up * es[0] + Vp * es[1], Zp)            # (pas, nœuds)
+    directions = np.asarray(axe_aval, float)
+    if directions.ndim == 1:
+        directions = np.tile(directions, (len(sections), 1))
     debit_vise, debit_impose, facteurs = {}, {}, {}
     debut = 0
-    for nom, s in zip(noms, sections):
+    for nom, s, es in zip(noms, sections, directions):
         idx = np.arange(debut, debut + len(s))
+        un_parent = _moyenne_verticale(Up * es[0] + Vp * es[1], Zp)        # (pas, nœuds)
         debut += len(s)
         larg = _largeurs(xb[idx], yb[idx])
         q_parent = (un_parent[:, idx] * np.clip(zs[:, idx] - zb[:, idx], 0, None) * larg).sum(1)
@@ -113,7 +124,7 @@ def construire(sim: parent_mod.Simulation, deform: Deformation, sections: list, 
             fq = np.interp(np.arange(len(fq)), np.flatnonzero(fiable), fq[fiable])
         else:
             fq = np.ones(len(fq))
-        fq = np.clip(fq, FACTEUR_DEBIT_MIN, FACTEUR_DEBIT_MAX)
+        fq = np.clip(fq, FACTEUR_DEBIT_MIN, FACTEUR_DEBIT_MAX) if retouches else np.ones(len(vise))
         U[:, :, idx] *= fq[:, None, None]
         V[:, :, idx] *= fq[:, None, None]
         debit_vise[nom] = pd.Series(vise, index=deform.tau)

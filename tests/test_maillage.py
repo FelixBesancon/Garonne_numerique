@@ -286,3 +286,24 @@ def test_domaine_ambes_identique_v31():
     liquides = np.array([n for n, t in zip(noeuds, types) if t != "mur"])
     s, _ = zone.vers_sd(v31.x[liquides], v31.y[liquides])
     assert set(np.round(s).astype(int)) <= {int(round(zone.s_amont)), int(round(zone.s_aval))}
+
+
+def test_domaine_complet_gironde_xl(monkeypatch, tmp_path):
+    """Zone « Estuaire complet » sur la vraie géométrie de Gironde XL (et son girgc93.cli) : trois frontières."""
+    import os
+    geo = os.environ.get("GARONNE_GEOMETRIE_PARENT")
+    if not geo or not domaines.chemin_cli_parent(geo).exists():
+        pytest.skip("géométrie de Gironde XL et girgc93.cli non disponibles")
+    monkeypatch.setenv("GARONNE_DONNEES", str(tmp_path / "data"))
+    zone = domaines.lire_zones()["estuaire_complet"]
+    assert zone.complet
+    noms = [n for n, _ in domaines.frontieres_parent(geo)]
+    assert sorted(noms) == ["Dordogne", "Garonne", "mer"]
+    fond = _fond_export(tmp_path)
+    ap = chaine.apercu(fond, zone, geo)
+    assert [n for n, _ in ap.domaine.ouvertes] == ["mer", "Garonne", "Dordogne"]
+    res = chaine.calculer(ap, tailles.prereglage("economique"), "economique", geo)
+    assert [f["nom"] for f in res.frontieres][0] == "mer" and len(res.frontieres) == 3
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    # loin des sondages, les mailles suivent Gironde XL (bien plus grandes au large)
+    assert res.maillage.longueur_aretes().max() > 1000

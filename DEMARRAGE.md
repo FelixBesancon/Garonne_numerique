@@ -162,7 +162,8 @@ relance le notebook.
 ## 6. Récupérer la géométrie de Gironde XL
 
 *Nécessaire pour l'étape 2 (maillage).* Le maillage reprend les rives du modèle Gironde XL 3D : il lui
-faut le fichier `girxl_GC_MOR1808tm_93V5.slf` (environ 4 Mo).
+faut le fichier `girxl_GC_MOR1808tm_93V5.slf` (environ 4 Mo). Pour la zone « Estuaire complet », il faut
+aussi `girgc93.cli` (les frontières ouvertes de Gironde XL), à ranger au même endroit.
 
 Il se range dans `~/data/garonne_numerique/entrees/gironde_xl/geometrie/`. C'est un seul fichier, qui ne
 change pas d'une date à l'autre : on le dépose une fois pour toutes (à ne pas confondre avec les
@@ -177,7 +178,7 @@ change pas d'une date à l'autre : on le dépose une fois pour toutes (à ne pas
   ```bash
   mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/geometrie
   python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/gironde-xl3d-zip/
-  find ~/gironde-xl3d-zip -name "girxl_GC_MOR1808tm_93V5.slf" -exec cp {} ~/data/garonne_numerique/entrees/gironde_xl/geometrie/ \;
+  find ~/gironde-xl3d-zip \( -name "girxl_GC_MOR1808tm_93V5.slf" -o -name "girgc93.cli" \) -exec cp {} ~/data/garonne_numerique/entrees/gironde_xl/geometrie/ \;
   ls ~/data/garonne_numerique/entrees/gironde_xl/geometrie
   ```
 

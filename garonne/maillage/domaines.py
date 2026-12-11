@@ -12,6 +12,10 @@ Une zone est décrite par un repère local :
 Les sections ouvertes sont les droites s = s_min - marge (section **amont**) et s = s_max + marge
 (section **aval**), coupées entre les rives. Les rives viennent du contour du modèle parent (Gironde XL) :
 le domaine est la partie du fleuve comprise entre les deux sections, îles comprises.
+
+Zone « complète » (type "complet", 11/12/2026) : tout le domaine de Gironde XL, avec ses propres
+frontières ouvertes (la mer, la Garonne, la Dordogne), lues dans son fichier de conditions aux limites
+(girgc93.cli, à côté de la géométrie). Le centre et le cap ne servent alors qu'au repère des figures.
 """
 from __future__ import annotations
 
@@ -41,6 +45,11 @@ class Zone:
     s_max: float
     marge_m: float = 500.0
     source: str = ""
+    type: str = "troncon"           # "troncon" (entre deux sections) ou "complet" (tout Gironde XL)
+
+    @property
+    def complet(self) -> bool:
+        return self.type == "complet"
 
     # ---------------------------------------------------------------- repère local
     @property
@@ -120,11 +129,19 @@ def contour_parent(chemin: str) -> Polygon | MultiPolygon:
 
 @dataclass
 class Domaine:
-    """Le domaine à mailler : polygone (avec ses îles) et les deux sections ouvertes."""
+    """Le domaine à mailler : polygone (avec ses îles) et ses frontières ouvertes.
+
+    ouvertes : [(nom, ligne)] dans l'ordre des codes de frontière (2, 3, 4...) ; pour un tronçon,
+    [("amont", section_amont), ("aval", section_aval)]."""
     zone: Zone
     polygone: Polygon
-    section_amont: LineString
-    section_aval: LineString
+    section_amont: LineString | None = None
+    section_aval: LineString | None = None
+    ouvertes: list = None
+
+    def __post_init__(self):
+        if self.ouvertes is None:
+            self.ouvertes = [("amont", self.section_amont), ("aval", self.section_aval)]
 
     @property
     def aire_km2(self) -> float:
@@ -176,3 +193,82 @@ def decouper(zone: Zone, eau: Polygon | MultiPolygon) -> Domaine:
     polygone = min(polygones, key=lambda p: (0 if p.contains(centre) else 1, p.distance(centre)))
     polygone = polygone.buffer(0)
     return Domaine(zone, polygone, _section(polygone, zone, zone.s_amont), _section(polygone, zone, zone.s_aval))
+
+
+# ---------------------------------------------------------------- domaine complet (Gironde XL)
+FICHIER_CLI_PARENT = "girgc93.cli"
+
+
+def chemin_cli_parent(chemin_geometrie: str | Path) -> Path:
+    """Le fichier de conditions aux limites de Gironde XL : GARONNE_CLI_PARENT, sinon à côté de la géométrie."""
+    chemin = config.reglage("GARONNE_CLI_PARENT", "")
+    return Path(chemin).expanduser() if chemin else Path(chemin_geometrie).with_name(FICHIER_CLI_PARENT)
+
+
+def _nommer(ligne: LineString, toutes: list[LineString]) -> str:
+    """La mer est la plus longue frontière ; parmi les fleuves, la Garonne est la plus au sud."""
+    if ligne.length == max(l.length for l in toutes):
+        return "mer"
+    fleuves = sorted((l for l in toutes if l.length != max(t.length for t in toutes)), key=lambda l: l.centroid.y)
+    return "Garonne" if ligne.equals(fleuves[0]) else ("Dordogne" if len(fleuves) == 2 else f"fleuve {fleuves.index(ligne) + 1}")
+
+
+@lru_cache(maxsize=2)
+def frontieres_parent(chemin_geometrie: str) -> tuple:
+    """Les frontières ouvertes de Gironde XL : ((nom, LineString), ...), d'après son .cli et sa géométrie."""
+    from garonne.telemac.selafin import Selafin
+    cli_ = chemin_cli_parent(chemin_geometrie)
+    if not cli_.exists():
+        raise FileNotFoundError(f"Conditions aux limites de Gironde XL introuvables : {cli_} "
+                                f"(déposer {FICHIER_CLI_PARENT} à côté de la géométrie, ou GARONNE_CLI_PARENT)")
+    s = Selafin.ouvrir(chemin_geometrie)
+    liquides = set()
+    for ligne in cli_.read_text(encoding="ascii", errors="replace").splitlines():
+        champs = ligne.split("#")[0].split()
+        if len(champs) >= 12 and champs[0] + champs[1] + champs[2] != "222":
+            liquides.add(int(champs[11]) - 1)
+    if not liquides:
+        raise ValueError("Frontières ouvertes de Gironde XL non reconnues dans le .cli")
+    # contour extérieur du maillage, dans l'ordre : une frontière ouverte peut être coupée par le début
+    # du .cli (la mer, à cheval sur la fin et le début de la liste)
+    t = s.triangles_2d()
+    a_ = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    cle = np.sort(a_, axis=1)
+    _, inverse, nombre = np.unique(cle, axis=0, return_inverse=True, return_counts=True)
+    bord = a_[nombre[inverse.ravel()] == 1]
+    suivant = dict(zip(bord[:, 0], bord[:, 1]))
+    boucles, vus = [], set()
+    for depart_ in bord[:, 0]:
+        if depart_ in vus:
+            continue
+        boucle = [depart_]
+        vus.add(depart_)
+        while suivant[boucle[-1]] != depart_:
+            boucle.append(suivant[boucle[-1]])
+            vus.add(boucle[-1])
+        boucles.append(boucle)
+    exterieur = max(boucles, key=lambda b: len(set(b) & liquides))
+    liquide = np.array([n in liquides for n in exterieur])
+    n = len(exterieur)
+    depart = int(np.flatnonzero(~liquide)[0])          # on commence sur une rive
+    morceaux, courant = [], []
+    for k in range(n):
+        i = (depart + k) % n
+        if liquide[i]:
+            courant.append(exterieur[i])
+        elif courant:
+            morceaux.append(courant)
+            courant = []
+    if courant:
+        morceaux.append(courant)
+    lignes = [LineString(np.c_[s.x[m], s.y[m]]) for m in morceaux if len(m) >= 2]
+    return tuple((_nommer(l, lignes), l) for l in lignes)
+
+
+def domaine_complet(zone: Zone, eau: Polygon | MultiPolygon, chemin_geometrie: str) -> Domaine:
+    """Tout le domaine de Gironde XL, avec ses frontières ouvertes."""
+    polygones = [g for g in getattr(eau, "geoms", [eau]) if isinstance(g, Polygon)]
+    polygone = max(polygones, key=lambda p: p.area)
+    ouvertes = list(frontieres_parent(str(chemin_geometrie)))
+    ouvertes.sort(key=lambda t: {"mer": 0, "Garonne": 1, "Dordogne": 2}.get(t[0], 3))
+    return Domaine(zone, polygone, None, None, ouvertes)
