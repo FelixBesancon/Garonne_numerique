@@ -139,4 +139,27 @@ qui vient du modèle parent plutôt que des sondages, nœuds découverts à bass
 **Pour aller plus loin** : méthode, réglages par défaut et limites dans [maillage.md](maillage.md).
 Le fichier `controle_fond.slf` de l'export s'ouvre dans QGIS ou BlueKenue pour voir où le fond est fiable.
 
+## Étape 3 : forçages (`3_forcages/3_forcages.ipynb`)
+
+Prépare la cote et les courants à imposer aux deux sections ouvertes du maillage pendant la période
+étudiée, à partir de Gironde XL recalé sur le marégraphe du SHOM le plus proche. Il faut avoir déposé
+une **simulation de Gironde XL qui couvre la période** (fichiers 2D et 3D) dans
+`~/data/garonne/entrees/gironde_xl/` : voir `DEMARRAGE.md`, étape 7.
+
+1. *Run → Run All Cells* : la préparation liste les simulations déposées et la période fiable de chacune.
+2. Dans le formulaire (section 4), choisir le **maillage**, la **simulation**, le **début** de la période
+   d'intérêt (jour et heure, en UTC) et sa **durée**.
+3. Garder le recalage par défaut (pleines et basses mers séparées, au marégraphe le plus proche). Pour une
+   période sans observation SHOM (prévision), cocher **« Saisir les écarts »** : au Marquis, les valeurs
+   du 09/09/2026 sont proposées.
+4. Cliquer sur **« Calculer l'aperçu »** : contrôles, niveaux au marégraphe (Gironde XL brut, recalé,
+   SHOM) et débits aux sections s'affichent. Rien n'est écrit.
+5. Si les contrôles conviennent, **« Exporter ces forçages »**, puis ouvrir le **📊 Rapport**.
+
+**Ce que vérifient les contrôles** : la simulation couvre la période, le recalage a trouvé assez de
+pleines et basses mers, l'écart restant au SHOM, les vitesses imposées, les débits aux sections.
+
+**Pour aller plus loin** : méthode, recalage, et pourquoi Gironde XL est indispensable (et comment il
+s'alimente lui-même) dans [forcages.md](forcages.md).
+
 Félix Besançon

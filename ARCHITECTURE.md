@@ -140,6 +140,7 @@ garonne-numerique/
 │   ├── conventions.md           références verticales, unités, repères, heures
 │   ├── fond_a_date.md           étape 1 : méthode, limites, corrections (ex-README de NOUVEAU_bathymetrie)
 │   ├── maillage.md              étape 2 : domaine, finesse, triangulation, fond aux nœuds, contrôles
+│   ├── forcages.md              étape 3 : simulation Gironde XL nécessaire, recalage SHOM, conditions aux sections
 │   └── historique.md            versions du modèle Ambès, décisions prises
 ├── 0_socle/                     construction_socle.ipynb, corrections_giros.csv (rarement)
 ├── 1_bathymetrie/               1_fond_a_date.ipynb
@@ -171,14 +172,16 @@ garonne-numerique/
 
 ```
 ~/data/garonne/
+├── entrees/
+│   └── gironde_xl/         simulations de Gironde XL déposées (gir2d / gir3d, telles quelles)
 ├── 1_bathymetrie/          AAAAMMJJ_<sources>_<id>/
-├── 2_maillage/      <zone>_<préréglage>_<id>/
-├── 3_forcages/       <zone>_AAAAMMJJ_<id>/
+├── 2_maillage/             <zone>_<préréglage>_<id>/
+├── 3_forcages/             <zone>_AAAAMMJJ_<id>/
 ├── 4_modelisation/
-│   ├── essais/       <zone>_AAAAMMJJ_<id>/
-│   └── lisos/        <zone>_AAAAMMJJ_<id>/
-├── 5_validation/    <id du modèle>/
-└── cache/            données téléchargées (modèle parent, SHOM, météo, IGN), purgeables
+│   ├── essais/             <zone>_AAAAMMJJ_<id>/
+│   └── lisos/              <zone>_AAAAMMJJ_<id>/
+├── 5_validation/           <id du modèle>/
+└── cache/                  données téléchargées (SHOM, météo, IGN), emprises des levés : purgeables
 ```
 
 `<id>` est un identifiant court calculé à partir des données d'entrée et des réglages. Deux exports

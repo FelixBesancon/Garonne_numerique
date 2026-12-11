@@ -1,0 +1,184 @@
+"""Recalage du modèle parent sur les marégraphes du SHOM.
+
+Gironde XL est en avance sur la marée observée (de 15 min à Royan à près de 2 h à Bordeaux) et son
+marnage est trop grand en amont de Pauillac (constats du 09/09/2026, 7 marégraphes). On corrige le
+forçage au marégraphe le plus proche de la zone :
+
+- **extrema** (par défaut, méthode du modèle Ambès v3.1) : avance et écart de niveau mesurés
+  **séparément aux pleines mers (PM) et aux basses mers (BM)**, en comparant les extrema du parent à
+  ceux du SHOM. Le temps du parent est « déformé » pour que chaque PM et chaque BM tombe à l'heure
+  observée, et les niveaux sont recalés demi-marée par demi-marée (la correction passe progressivement
+  de celle de la PM à celle de la BM) ;
+- **global** : une seule avance (moyenne des PM et des BM) et une correction linéaire des niveaux
+  (marnage et niveau moyen), ajustée sur les mêmes extrema ;
+- **aucun** : le parent tel quel.
+
+Les écarts sont mesurés sur les heures fiables de la simulation du parent où le SHOM a des
+observations. Pour une période sans observation (prévision), on peut saisir les écarts à la main
+(par exemple ceux mesurés sur une période récente).
+
+Conventions : temps en UTC, niveaux en m IGN69 (le SHOM, en m ZH, est converti avec l'écart du
+marégraphe).
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy.interpolate import PchipInterpolator
+from scipy.signal import find_peaks
+
+from garonne.references.maregraphes import MAREGRAPHES
+
+MODES = {"extrema": "Pleines et basses mers séparées (modèle Ambès v3.1)",
+         "global": "Global : une avance, marnage et niveau moyen", "aucun": "Aucun : parent tel quel"}
+PAIRES_MIN = 2           # au moins 2 PM et 2 BM appariées pour estimer les écarts
+TOLERANCE_H = 4.0        # un extremum SHOM est apparié au plus proche extremum du parent de même type
+
+# Valeurs mesurées au Marquis le 09/09/2026 (5 PM et 5 BM), proposées quand le SHOM manque
+ECARTS_REFERENCE = {"Le Marquis": dict(avance_PM=103.6, avance_BM=140.8, dz_PM=0.58, dz_BM=-1.04,
+                                       source="Le Marquis, 09 au 11/09/2026 (modèle Ambès v3.1)")}
+
+
+def maregraphe_proche(x: float, y: float) -> str:
+    return min(MAREGRAPHES, key=lambda n: np.hypot(MAREGRAPHES[n]["xy"][0] - x, MAREGRAPHES[n]["xy"][1] - y))
+
+
+def zh_vers_ign69(serie_zh: pd.Series, site: str) -> pd.Series:
+    return serie_zh - MAREGRAPHES[site]["dzhref"]
+
+
+def lisser_minute(serie: pd.Series) -> pd.Series:
+    """Série horaire -> série à la minute (interpolation PCHIP, sans dépasser les bornes)."""
+    s = serie.dropna()
+    t = pd.date_range(s.index[0], s.index[-1], freq="1min")
+    x = (s.index - s.index[0]).total_seconds().to_numpy()
+    xt = (t - s.index[0]).total_seconds().to_numpy()
+    return pd.Series(PchipInterpolator(x, s.to_numpy())(xt), index=t)
+
+
+def extrema(serie: pd.Series, pas_min: float = 1.0) -> pd.DataFrame:
+    """Pleines (PM) et basses (BM) mers d'une série régulière, affinées par une parabole sur 3 points."""
+    s = serie.dropna()
+    v = s.rolling(max(1, int(30 / pas_min)) | 1, center=True, min_periods=1).mean().to_numpy()
+    lignes = []
+    for signe, type_ in ((1, "PM"), (-1, "BM")):
+        idx, _ = find_peaks(signe * v, distance=max(1, int(4 * 60 / pas_min)), prominence=0.5)
+        for i in idx:
+            if 0 < i < len(v) - 1:
+                a, b, c = v[i - 1], v[i], v[i + 1]
+                den = a - 2 * b + c
+                d = 0.5 * (a - c) / den if den != 0 else 0.0
+                lignes.append(dict(type=type_, heure=s.index[i] + pd.Timedelta(minutes=d * pas_min),
+                                   niveau=float(b - 0.25 * (a - c) * d)))
+    if not lignes:
+        return pd.DataFrame(columns=["type", "heure", "niveau"])
+    return pd.DataFrame(lignes).sort_values("heure").reset_index(drop=True)
+
+
+def apparier(ext_parent: pd.DataFrame, ext_obs: pd.DataFrame, tolerance_h: float = TOLERANCE_H) -> pd.DataFrame:
+    """Chaque extremum du parent avec l'extremum observé de même type le plus proche (dans la tolérance)."""
+    colonnes = ["type", "heure_parent", "heure_SHOM", "niveau_parent", "niveau_SHOM", "avance_min", "ecart_niveau_m"]
+    lignes = []
+    for _, m in ext_parent.iterrows():
+        cand = ext_obs[ext_obs.type == m.type]
+        if not len(cand):
+            continue
+        o = cand.iloc[int((cand.heure - m.heure).abs().argmin())]
+        if abs(o.heure - m.heure) <= pd.Timedelta(hours=tolerance_h):
+            lignes.append(dict(type=m.type, heure_parent=m.heure, heure_SHOM=o.heure, niveau_parent=m.niveau,
+                               niveau_SHOM=o.niveau, avance_min=(o.heure - m.heure).total_seconds() / 60,
+                               ecart_niveau_m=m.niveau - o.niveau))
+    return pd.DataFrame(lignes, columns=colonnes)
+
+
+@dataclass
+class Recalage:
+    mode: str = "extrema"
+    maregraphe: str = "Le Marquis"
+    avance_PM: float = 0.0        # minutes : le SHOM est en retard sur le parent de cette durée
+    avance_BM: float = 0.0
+    dz_PM: float = 0.0            # m : parent - SHOM aux pleines mers
+    dz_BM: float = 0.0
+    a: float = 1.0                # mode global : niveau SHOM = a × niveau parent + b
+    b: float = 0.0
+    source: str = ""
+    paires: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
+
+    def en_dict(self) -> dict:
+        d = asdict(self)
+        d.pop("paires")
+        d["nb_PM"] = int((self.paires.type == "PM").sum()) if len(self.paires) else 0
+        d["nb_BM"] = int((self.paires.type == "BM").sum()) if len(self.paires) else 0
+        return d
+
+    @property
+    def avance_moyenne(self) -> float:
+        return 0.5 * (self.avance_PM + self.avance_BM)
+
+
+def estimer(z_parent: pd.Series, z_shom_ign69: pd.Series, mode: str, maregraphe: str, debut_fiable) -> Recalage:
+    """Mesure les écarts parent - SHOM sur la période commune (heures fiables du parent)."""
+    if mode not in MODES:
+        raise ValueError(f"Mode de recalage inconnu : {mode!r} (attendu : {', '.join(MODES)})")
+    if mode == "aucun":
+        return Recalage("aucun", maregraphe, source="aucun recalage")
+    zp = lisser_minute(z_parent[z_parent.index >= pd.Timestamp(debut_fiable)])
+    obs = z_shom_ign69.dropna()
+    obs = obs[(obs.index >= zp.index[0] - pd.Timedelta(hours=3)) & (obs.index <= zp.index[-1] + pd.Timedelta(hours=3))]
+    if len(obs) < 600:
+        raise ValueError(f"Pas assez d'observations SHOM à {maregraphe} pendant la simulation du parent")
+    obs = obs.resample("1min").mean().interpolate(limit=10)
+    paires = apparier(extrema(zp), extrema(obs))
+    nb_pm, nb_bm = int((paires.type == "PM").sum()), int((paires.type == "BM").sum())
+    if nb_pm < PAIRES_MIN or nb_bm < PAIRES_MIN:
+        raise ValueError(f"Trop peu d'extrema appariés à {maregraphe} ({nb_pm} PM, {nb_bm} BM ; il en faut {PAIRES_MIN})")
+    pm, bm = paires[paires.type == "PM"], paires[paires.type == "BM"]
+    a, b = np.polyfit(paires.niveau_parent, paires.niveau_SHOM, 1)
+    source = (f"{maregraphe}, {len(paires)} extrema appariés du {paires.heure_SHOM.min():%d/%m %H:%M} "
+              f"au {paires.heure_SHOM.max():%d/%m %H:%M} UTC")
+    return Recalage(mode, maregraphe, float(pm.avance_min.mean()), float(bm.avance_min.mean()),
+                    float(pm.ecart_niveau_m.mean()), float(bm.ecart_niveau_m.mean()), float(a), float(b), source, paires)
+
+
+@dataclass
+class Deformation:
+    """Passage du temps réel au temps du parent, et correction des niveaux, aux instants tau."""
+    tau: pd.DatetimeIndex          # instants réels (UTC)
+    t_parent: pd.DatetimeIndex     # instants du parent à lire
+    delta: np.ndarray              # correction à ajouter à la surface libre du parent (m)
+    ratio: np.ndarray              # rapport de marnage (recalé / parent) de la demi-marée
+    dt_parent: np.ndarray          # d(temps parent) / d(temps réel)
+    extrema_reels: pd.DataFrame    # PM et BM recalées au marégraphe (heure réelle, niveau visé)
+
+
+def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Deformation:
+    """Construit la déformation du temps et la correction de niveau (série du parent au marégraphe)."""
+    zp = lisser_minute(z_parent)
+    ext = extrema(zp)
+    t0 = zp.index[0]
+    h = lambda idx: (pd.DatetimeIndex(idx) - t0).total_seconds().to_numpy() / 3600
+    tau_h = h(tau)
+    if rec.mode == "aucun" or len(ext) < 2:
+        return Deformation(tau, pd.DatetimeIndex(tau), np.zeros(len(tau)), np.ones(len(tau)),
+                           np.ones(len(tau)), ext.assign(heure_reelle=ext.heure, niveau_vise=ext.niveau))
+    te, ze, types = h(ext.heure), ext.niveau.to_numpy(), ext.type.to_numpy()
+    if rec.mode == "extrema":
+        lag = np.where(types == "PM", rec.avance_PM, rec.avance_BM) / 60
+        Ze = ze - np.where(types == "PM", rec.dz_PM, rec.dz_BM)
+    else:
+        lag = np.full(len(te), rec.avance_moyenne / 60)
+        Ze = rec.a * ze + rec.b
+    tr = te + lag                                              # heures réelles des extrema
+    t_h = np.interp(tau_h, tr, te, left=np.nan, right=np.nan)
+    t_h = np.where(tau_h < tr[0], tau_h - lag[0], t_h)       # hors des extrema : décalage du plus proche
+    t_h = np.where(tau_h > tr[-1], tau_h - lag[-1], t_h)
+    dt = np.gradient(t_h, tau_h) if len(tau_h) > 1 else np.ones(1)
+    z_t = PchipInterpolator(h(zp.index), zp.to_numpy(), extrapolate=True)(t_h)
+    k = np.clip(np.searchsorted(te, t_h) - 1, 0, len(te) - 2)
+    f = np.clip((z_t - ze[k]) / np.where(ze[k + 1] != ze[k], ze[k + 1] - ze[k], 1), 0, 1)
+    vise = Ze[k] + f * (Ze[k + 1] - Ze[k])
+    ratio = (Ze[k + 1] - Ze[k]) / np.where(ze[k + 1] != ze[k], ze[k + 1] - ze[k], 1)
+    reels = ext.assign(heure_reelle=t0 + pd.to_timedelta(tr, unit="h"), niveau_vise=Ze)
+    return Deformation(tau, t0 + pd.to_timedelta(t_h, unit="h"), vise - z_t, ratio, dt, reels)
