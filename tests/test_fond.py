@@ -235,6 +235,7 @@ def test_export_sondages_bruts(socle):
     assert not (d / "sondages_bruts.xyz").exists() and not (d / "sondages_bruts.parquet").exists()
     manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     assert manifeste["sondages_exportes"] is False and "sondages_parquet" not in manifeste["fichiers"]
+    assert "sondages_bruts" not in (d / "rapport.html").read_text(encoding="utf-8")
 
     resultat = chaine.calculer("2026-06-01")
     d = chaine.exporter(resultat, sondages=True).dossier     # mêmes réglages : même dossier, remplacé
@@ -247,6 +248,7 @@ def test_export_sondages_bruts(socle):
     manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     assert manifeste["sondages_exportes"] is True
     assert manifeste["fichiers"]["sondages_parquet"] == "sondages_bruts.parquet"
+    assert "sondages_bruts.xyz" in (d / "rapport.html").read_text(encoding="utf-8")
 
 
 def test_souille_jamais_lissee(socle):

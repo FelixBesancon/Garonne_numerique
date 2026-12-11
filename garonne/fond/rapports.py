@@ -319,6 +319,7 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
                 ("masquage.csv", "Carrés retirés par le masquage, par levé secondaire et levé prioritaire"),
                 ("parametres.json", "Réglages utilisés pour cet assemblage"),
                 (exports.MANIFESTE, "Manifeste de l'export : origine, réglages, contrôles (lu par le notebook 2)")]
+    fichiers = [f for f in fichiers if not f[0].startswith("sondages_bruts") or (dossier / f[0]).exists()]
     tableau = lambda elements: ("<table><thead><tr><th>Fichier</th><th>Contenu</th><th>Taille</th></tr></thead><tbody>"
                                 + "".join(lien(n, d) for n, d in elements) + "</tbody></table>")
     contenu = (_en_tete(parametres) + boites + _section_controles(controles) + "<h2>Rapports</h2>"

@@ -113,7 +113,7 @@ def exporter(assemblage: pd.DataFrame, dossier: Path) -> dict[str, Path]:
 
 # Colonnes gardées pour les sondages bruts (option du formulaire, ajout du 11/12/2026) : de quel
 # levé vient chaque point, en plus de x, y, z.
-COLONNES_SONDAGES = ("x", "y", "z", "famille", "zone_projet", "date_mesure", "origine")
+COLONNES_SONDAGES = ("x", "y", "z", "famille", "zone_projet", "date_mesure", "origine", "identifiant")
 
 
 def exporter_points(points: pd.DataFrame, dossier: Path) -> dict[str, Path]:

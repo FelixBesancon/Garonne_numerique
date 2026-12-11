@@ -162,8 +162,10 @@ confiance fondé sur la fréquence des levés, la densité des lignes et l'âge 
    Seuls les carrés contenant un sondage existent (**pas d'interpolation**).
    Pour retrouver le semis exact plutôt que cette moyenne par carré, cocher **« Exporter aussi les
    sondages bruts »** dans le formulaire : `sondages_bruts.xyz` / `.parquet` (un point par mesure,
-   colonnes `x, y, z, famille, zone_projet, date_mesure, origine`). N'affecte ni le calcul ni
-   l'identifiant de l'export : ce n'est qu'un fichier de plus (`assemblage.exporter_points`).
+   colonnes `x, y, z, famille, zone_projet, date_mesure, origine, identifiant`). Ils sont pris **avant le
+   masquage et le lissage** : si le masquage est coché, ils gardent les points des levés secondaires retirés
+   de `bathy_globale`. N'affecte ni le calcul ni l'identifiant de l'export : ce n'est qu'un fichier de
+   plus (`assemblage.exporter_points`).
 3. **Masquage des levés secondaires** (option, décochée par défaut, refaite le 11/12/2026) : tout
    carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est retiré du résultat
    (généraux sous le chenal ou sous une souille, chenal sous une souille). L'emprise d'un levé est la
