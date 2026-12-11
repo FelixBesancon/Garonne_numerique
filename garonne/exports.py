@@ -114,6 +114,8 @@ def creer(etape: str, nom: str, entrees: dict | None = None, reglages: dict | No
     dossier = config.dossier_etape(etape) / f"{nom}_{ident}"
     if dossier.exists() and remplacer:
         shutil.rmtree(dossier)
+    if remplacer:
+        dossier.with_name(dossier.name + ".zip").unlink(missing_ok=True)      # archive d'un export précédent
     dossier.mkdir(parents=True, exist_ok=True)
     export = Export(dossier, {
         "version_manifeste": VERSION_MANIFESTE,
@@ -184,3 +186,24 @@ def lien_jupyter(fichier: Path) -> str:
 
 def lien_html(fichier: Path, texte: str) -> str:
     return f'<a href="{lien_jupyter(fichier)}" target="_blank">{texte}</a>'
+
+
+def zipper(dossier: Path | str, garder_dossier: bool = True) -> Path:
+    """Archive un export en <dossier>.zip, à côté du dossier (fichiers cachés compris, ex. .lisos.toml).
+
+    L'archive contient un dossier du même nom : décompressée, elle redonne l'export tel quel.
+    garder_dossier=False supprime le dossier après l'archivage : l'export n'est alors plus vu par les
+    notebooks suivants (ils ne lisent que les dossiers).
+    """
+    import zipfile
+    dossier = Path(dossier)
+    archive = dossier.with_name(dossier.name + ".zip")
+    provisoire = archive.with_suffix(".zip.partiel")
+    with zipfile.ZipFile(provisoire, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for fichier in sorted(dossier.rglob("*")):
+            if fichier.is_file():
+                z.write(fichier, Path(dossier.name) / fichier.relative_to(dossier))
+    provisoire.replace(archive)
+    if not garder_dossier:
+        shutil.rmtree(dossier)
+    return archive

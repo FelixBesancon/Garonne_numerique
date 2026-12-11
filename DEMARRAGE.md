@@ -258,6 +258,10 @@ Dans chaque dossier de résultat :
 - `manifeste.json` : d'où vient le résultat et avec quels réglages (lu par l'étape suivante).
 - les données (`.xyz`, `.slf`…).
 
+Pour **récupérer un export sur son ordinateur**, cocher **« Archive .zip »** dans le format de l'export
+(sous le formulaire) : le notebook affiche un lien vers `<nom de l'export>.zip`, rangé à côté du dossier ;
+un clic le télécharge. Garder aussi la case « Dossier » cochée si l'export doit servir à l'étape suivante.
+
 Pour faire de la place : un notebook `outils/nettoyage` est prévu. En attendant, supprimer le dossier
 d'un résultat dont on n'a plus besoin (clic droit, *Delete*). Attention : un maillage a besoin du fond
 dont il vient pour être refait.
