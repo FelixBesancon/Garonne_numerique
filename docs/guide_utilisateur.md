@@ -73,6 +73,10 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 - Chaque export est un dossier qui contient ses données, un `manifeste.json` (d'où il vient, avec
   quels réglages, quels contrôles) et un `rapport.html` (lisible dans n'importe quel navigateur).
   Le notebook affiche un lien vers ce rapport.
+- **Format de l'export** (sous le formulaire, au moins une case cochée) : **Dossier** (par défaut, lu par
+  les étapes suivantes), **Archive .zip** (un seul fichier à télécharger, rangé à côté du dossier), ou les
+  deux. Avec le zip seul, le dossier est supprimé après l'archivage : l'export n'apparaît plus dans les
+  notebooks suivants. Un essai TELEMAC (étape 4) garde toujours son dossier, puisqu'il se lance depuis là.
 - Les exports sont rangés par étape sous `~/data/garonne_numerique/exports/`. Le notebook `outils/nettoyage` (à venir) permet
   de faire de la place.
 
