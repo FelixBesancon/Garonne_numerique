@@ -158,18 +158,19 @@ def _section_methodes(methodes: dict, parametres: dict, numero: int) -> str:
     lignes = []
     for nom, m in methodes.items():
         r = m.resume()
-        lignes.append({"methode": nom, "libelle": r["libelle"], "explication": meth.EXPLICATIONS[nom],
+        lignes.append({"methode": f'<a href="#{nom}">{nom}</a>', "explication": meth.EXPLICATIONS[nom],
                        "lignes": f"{_formater(r['lignes'])} {r['unite']}",
                        "retires": _formater(r["retires"]) if r["retires"] else "–",
                        "lissage": ("oui" if r["lissage"] else "non") if m.representation == "grille" else "sans objet",
                        "fichiers": f'<a href="{nom}/{nom}.xyz">{nom}.xyz</a> · <a href="{nom}/{nom}.parquet">.parquet</a>'})
     ref = parametres.get("methode_reference")
-    note = (f"<p>Chaque méthode est dans son sous-dossier. Les sections suivantes (cotes, répartition, lissage, "
-            f"frontières) décrivent la grille <b>{escape(ref)}</b>"
+    note = ("<p>Chaque méthode est dans son sous-dossier et décrite en entier dans sa section. Les contrôles "
+            f"d'espacement et de profondeur portent sur la grille <b>{escape(ref)}</b>"
             + ("" if ref in methodes else " (calculée pour les contrôles, non exportée)") + ".</p>")
     tableau = pd.DataFrame(lignes)
-    corps = "".join("<tr>" + "".join(f"<td>{v}</td>" for v in l.values()) + "</tr>" for l in lignes)
-    entete = "".join(f"<th>{t}</th>" for t in ("Méthode", "Représentation et exclusion", "Contenu", "Taille",
+    corps = "".join("<tr>" + "".join(f"<td style='white-space:normal'>{v}</td>" for v in l.values()) + "</tr>"
+                    for l in lignes)
+    entete = "".join(f"<th>{t}</th>" for t in ("Méthode", "Contenu", "Taille",
                                                "Retirés", "Lissage", "Fichiers"))
     return (f"<h2>{numero}. Méthodes exportées</h2>" + note
             + f"<table><thead><tr>{entete}</tr></thead><tbody>{corps}</tbody></table>") if len(tableau) else ""
@@ -215,8 +216,83 @@ def _section_masquage(masquage, parametres: dict, numero: int, methodes: dict | 
                                              "carres_masques": "Carrés retirés"}, numeriques=("carres_masques",))
 
 
+_COLONNES_FRONTIERES = {"familles": "Familles", "zone_projet": "Levé secondaire (modifié)", "zone_voisine": "Levé prioritaire",
+                        "ecart_contact_median": "Marche médiane (m)", "carres_contact": "Carrés au contact",
+                        "surface_contact_m2": "Surface au contact (m²)", "carres_lisses": "Carrés lissés",
+                        "carres_relief": "Carrés relief", "dz_max": "Correction max (m)"}
+
+
+def _bloc_methode(nom: str, m, parametres: dict, numero: str) -> str:
+    """Tout ce qu'il faut savoir d'une méthode : contenu, cotes, familles, exclusion, lissage (11/12/2026)."""
+    d, r = m.donnees, m.resume()
+    unite = meth.unite(nom)
+    morceaux = [f'<h2 id="{nom}">{numero}. {escape(nom)} : {escape(meth.libelle(nom))}</h2>',
+                f"<p>{escape(meth.EXPLICATIONS[nom])}. Fichiers : <a href=\"{nom}/{nom}.xyz\">{nom}.xyz</a> · "
+                f"<a href=\"{nom}/{nom}.parquet\">{nom}.parquet</a>.</p>"]
+    if d.empty:
+        return "".join(morceaux) + "<p><b>Aucune donnée.</b></p>"
+    repartition = (d["famille"].value_counts().rename_axis("famille").reset_index(name="n")
+                   .assign(part=lambda t: (100 * t["n"] / len(d)).round(1).astype(str) + " %"))
+    chiffres = [{"indicateur": f"Nombre de {unite}", "valeur": _formater(len(d))},
+                {"indicateur": f"{unite.capitalize()} retirés par l'exclusion", "valeur": _formater(r["retires"]) if r["retires"] else "aucun"},
+                {"indicateur": "Profondeur min / moyenne / max", "valeur": f"{d.z.min():.2f} / {d.z.mean():.2f} / {d.z.max():.2f} m"}]
+    if "nb_familles" in d:
+        chiffres.append({"indicateur": "Carrés où plusieurs familles sont moyennées",
+                         "valeur": f"{_formater(int((d['nb_familles'] > 1).sum()))}"})
+    morceaux.append(_tableau(pd.DataFrame(chiffres), {"indicateur": "Indicateur", "valeur": "Valeur"}))
+    morceaux.append("<h3>Répartition par famille</h3>" + _tableau(
+        repartition, {"famille": "Famille", "n": unite.capitalize(), "part": "Part"}, numeriques=("n", "part")))
+    if m.exclusion == "emprise":
+        col = "points_masques" if m.representation == "bruts" else "carres_masques"
+        morceaux.append(f"<h3>Retirés par l'emprise des levés prioritaires ({_formater(m.retires)} {unite})</h3>")
+        if m.retires and not m.masquage.empty:
+            t = m.masquage.assign(familles=assemblage.sigle_familles(m.masquage["famille_prioritaire"], m.masquage["famille"]))
+            morceaux.append(_tableau(t, {"familles": "Familles", "zone_prioritaire": "Levé prioritaire",
+                                         "zone_projet": "Levé secondaire", col: f"{unite.capitalize()} retirés"},
+                                     numeriques=(col,)))
+    if m.representation == "grille":
+        if "lisse" not in d:
+            morceaux.append("<h3>Lissage</h3><p>Aucun lissage appliqué.</p>")
+        else:
+            f = m.frontieres
+            alertes = f[f["alerte"]] if not f.empty else f
+            morceaux.append(f"<h3>Lissage</h3><p><b>{_formater(int(d['lisse'].sum()))} carrés lissés</b> (correction max "
+                            f"{d['dz'].abs().max():.2f} m), {_formater(int(f['carres_relief'].sum()) if not f.empty else 0)} "
+                            f"gardés intacts (relief) ; {len(f)} frontière(s), <b>{len(alertes)} en alerte</b>. "
+                            f"Toutes les frontières : <a href=\"{nom}/frontieres.csv\">frontieres.csv</a>.</p>")
+            if len(alertes):
+                morceaux.append(_tableau(alertes, _COLONNES_FRONTIERES, numeriques=tuple(list(_COLONNES_FRONTIERES)[3:]),
+                                         classe_ligne=lambda l: "alerte", decimales=("ecart_contact_median", "dz_max")))
+    else:
+        morceaux.append("<p>Points bruts : jamais lissés, jamais moyennés.</p>")
+    return "".join(morceaux)
+
+
+def rapport_assemblage_methodes(methodes: dict, paires: pd.DataFrame, parametres: dict) -> str:
+    """Rapport d'assemblage d'un export à plusieurs méthodes : une section complète par méthode."""
+    contenu = [_en_tete(parametres), f"""<div class="note">
+      Cet export contient <b>{len(methodes)} méthode(s)</b>, un sous-dossier chacune. Toutes partent des mêmes
+      levés (rapport de sélection) ; elles diffèrent par la représentation (points bruts ou grille de
+      {parametres['resolution_m']:g} m, moyenne des sondages, sans interpolation) et par l'exclusion des levés
+      secondaires (priorité : 1. souilles, 2. chenal, 3. généraux). Le lissage ne touche que les grilles.
+      Chaque méthode est décrite en entier ci-dessous ; les recouvrements entre levés, communs, sont à la fin.</div>"""]
+    contenu.append(_section_methodes(methodes, parametres, 1))
+    for k, (nom, m) in enumerate(methodes.items(), start=1):
+        contenu.append(_bloc_methode(nom, m, parametres, f"2.{k}"))
+    if parametres["lisser"] and any(m.representation == "grille" for m in methodes.values()):
+        contenu.append(f"""<div class="note">Lissage : le long des frontières entre un levé secondaire et un levé
+          prioritaire, les petites marches sont adoucies sur {parametres['bande_m']:g} m, du côté du levé secondaire.
+          Les marches de plus de {parametres['ecart_max_m']:g} m sont du vrai relief (laissées intactes) ; les bords des
+          souilles ne sont jamais lissés. Une frontière est en alerte si sa marche médiane au contact dépasse
+          {assemblage.SEUIL_ALERTE_M:g} m sur au moins {_seuil_surface(parametres)}.</div>""")
+    contenu.append(_section_recouvrements(paires, parametres, 3))
+    return _page("Rapport d'assemblage bathymétrique", "".join(contenu))
+
+
 def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
                        masquage: pd.DataFrame | None = None, methodes: dict | None = None) -> str:
+    if methodes:
+        return rapport_assemblage_methodes(methodes, paires, parametres)
     z = grille["z"]
     repartition = (grille["famille"].value_counts().rename_axis("famille").reset_index(name="carres")
                    .assign(part=lambda d: (100 * d["carres"] / len(grille)).round(1).astype(str) + " %"))

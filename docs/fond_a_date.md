@@ -26,8 +26,11 @@ d'export daté. Par défaut, une seule méthode : `grille_priorite_carre`, la gr
 
 ## Les méthodes d'export
 
-Une méthode combine deux choix. Une seule exécution produit toutes les méthodes cochées : la sélection
-des levés, les contrôles et les rapports sont communs.
+Une méthode combine deux choix, faits en deux temps dans le formulaire : **une représentation** (une
+seule par export), puis **une ou plusieurs exclusions**. Une seule exécution produit toutes les
+exclusions cochées, un sous-dossier chacune ; la sélection des levés, les contrôles et les rapports sont
+communs, et le rapport d'assemblage décrit chaque méthode en entier (cotes, familles, ce qui a été
+retiré, lissage). Pour avoir des points bruts et une grille, faire deux exports.
 
 **Axe 1, la représentation**
 - `bruts` : les sondages d'origine, un point par mesure, **jamais modifiés** (ni moyenne, ni lissage).
@@ -55,9 +58,10 @@ calculée sur les carrés que couvrent ses sondages ; pour `grille_emprise`, sur
 dans la grille par priorité (comme le masquage d'avant) : les deux ne diffèrent que là où un levé
 secondaire a lui-même été recouvert par un levé prioritaire.
 
-Les contrôles et le rapport d'assemblage (cotes, répartition, lissage, frontières) décrivent une grille de
-**référence** : la première grille demandée, ou `grille_priorite_carre` si seuls des points bruts sont
-demandés (calculée alors pour les contrôles, sans être exportée). Le manifeste liste les méthodes
+Les contrôles d'espacement et de profondeur portent sur une grille de **référence** : la première grille
+demandée, ou `grille_priorite_carre` pour des points bruts (calculée alors pour les contrôles, sans être
+exportée). En script : `chaine.calculer(date, representation="grille", exclusions=["priorite_carre",
+"emprise"])`. Le manifeste liste les méthodes
 produites (`methodes`) et celle proposée pour le maillage (`methode_maillage`, la première grille).
 
 Les méthodes demandées entrent dans l'identifiant de l'export : une autre liste crée un autre dossier, si

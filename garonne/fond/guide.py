@@ -481,9 +481,10 @@ def _section_methodes(p):
         f"<td>{escape(meth.EXPLICATIONS[m])}</td></tr>" for m in meth.METHODES)
     return ('<h2 id="methodes">Les méthodes d\'export</h2>'
             "<p>Un même assemblage peut être exporté de plusieurs façons, une par sous-dossier. Une méthode combine "
-            "deux choix : la <b>représentation</b> (les points de sondage d'origine, ou des carrés qui en font la "
-            "moyenne) et l'<b>exclusion des levés secondaires</b> (aucune, par carré, ou dans toute l'emprise d'un levé "
-            "prioritaire). Le <b>lissage</b> ne s'applique qu'aux grilles : les points bruts ne sont jamais modifiés.</p>"
+            "deux choix : la <b>représentation</b>, une seule par export (les points de sondage d'origine, ou des "
+            "carrés qui en font la moyenne), et une ou plusieurs <b>exclusions des levés secondaires</b> (aucune, par "
+            "carré, ou dans toute l'emprise d'un levé prioritaire). Le <b>lissage</b> ne s'applique qu'aux grilles : "
+            "les points bruts ne sont jamais modifiés.</p>"
             "<table><thead><tr><th>Méthode</th><th>Représentation</th><th>Exclusion</th><th>Contenu</th></tr></thead>"
             f"<tbody>{corps}</tbody></table>")
 

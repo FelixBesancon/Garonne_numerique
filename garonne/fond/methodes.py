@@ -17,7 +17,8 @@ Axe 2, l'exclusion des levés secondaires (ordre de priorité : souilles > chena
 Le nom d'une méthode est « <représentation>_<exclusion> », par exemple « grille_emprise ». Le lissage des
 raccords entre levés est une option qui ne s'applique qu'aux méthodes « grille ».
 
-Une seule exécution produit toutes les méthodes demandées ; la sélection des levés, les contrôles et les
+Un export a **une seule représentation** (grille ou points bruts) et une ou plusieurs exclusions : une
+seule exécution produit toutes les méthodes demandées ; la sélection des levés, les contrôles et les
 rapports sont communs. Chaque méthode est écrite dans son sous-dossier de l'export :
     <export>/<methode>/<methode>.parquet et .xyz   (+ masquage.csv pour « emprise », frontieres.csv si lissage)
 """
@@ -48,6 +49,33 @@ EXPLICATIONS = {
 }
 
 
+# Textes d'aide du formulaire (notebook 1), courts, au moment du choix
+AIDES_REPRESENTATION = {
+    "grille": "un carré de 5 m = la moyenne des sondages qu'il contient ; un carré sans sondage n'existe pas "
+              "(pas d'interpolation). Le lissage des raccords entre levés est possible.",
+    "bruts": "les sondages d'origine, un point par mesure, jamais modifiés (ni moyenne, ni lissage).",
+}
+LIBELLES_EXCLUSION = {"aucune": "Aucune : on garde tout", "priorite_carre": "Par carré",
+                      "emprise": "Par emprise"}
+AIDES_EXCLUSION = {
+    "grille": {
+        "aucune": "moyenne de tous les sondages du carré, toutes familles confondues.",
+        "priorite_carre": "dans chaque carré, seule la famille prioritaire présente compte (souilles > chenal > "
+                          "généraux) : la grille historique, par défaut.",
+        "emprise": "comme « par carré », et en plus les carrés d'un levé secondaire situés dans toute l'emprise "
+                   "d'un levé prioritaire (trous entre ses lignes compris) sont retirés : par exemple les "
+                   "généraux intercalés entre les lignes du chenal.",
+    },
+    "bruts": {
+        "aucune": "tous les sondages des levés retenus.",
+        "priorite_carre": "on retire les sondages d'une famille secondaire là où leur carré de 5 m contient "
+                          "aussi des sondages d'une famille prioritaire.",
+        "emprise": "on retire les sondages d'un levé secondaire situés dans toute l'emprise d'un levé "
+                   "prioritaire (trous entre ses lignes compris), par exemple les généraux entre les lignes du chenal.",
+    },
+}
+
+
 def decomposer(methode: str) -> tuple[str, str]:
     representation, _, exclusion = methode.partition("_")
     return representation, exclusion
@@ -62,8 +90,15 @@ def unite(methode: str) -> str:
     return "points" if decomposer(methode)[0] == "bruts" else "carrés"
 
 
+def construire(representation: str, exclusions) -> list[str]:
+    """Les méthodes d'une représentation et d'une ou plusieurs exclusions : ("grille", ["emprise"])."""
+    if representation not in REPRESENTATIONS:
+        raise ValueError(f"Représentation inconnue : {representation!r} (attendu : {', '.join(REPRESENTATIONS)})")
+    return normaliser([f"{representation}_{e}" for e in ([exclusions] if isinstance(exclusions, str) else exclusions)])
+
+
 def normaliser(methodes) -> list[str]:
-    """Liste validée, sans doublon, dans l'ordre canonique de METHODES."""
+    """Liste validée, sans doublon, dans l'ordre canonique de METHODES, d'une seule représentation."""
     if isinstance(methodes, str):
         methodes = [methodes]
     methodes = list(methodes or [])
@@ -72,6 +107,9 @@ def normaliser(methodes) -> list[str]:
         raise ValueError(f"Méthode(s) inconnue(s) : {', '.join(inconnues)} (attendu : {', '.join(METHODES)})")
     if not methodes:
         raise ValueError("Choisir au moins une méthode d'export.")
+    representations = {decomposer(m)[0] for m in methodes}
+    if len(representations) > 1:
+        raise ValueError("Un export a une seule représentation : grille OU points bruts (faire deux exports).")
     return [m for m in METHODES if m in methodes]
 
 
