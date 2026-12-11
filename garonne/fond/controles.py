@@ -39,8 +39,12 @@ def controler(resultat) -> list[Controle]:
         return liste
     surface = len(g) * p["resolution_m"] ** 2 / 1e6
     nb = f"{len(g):,}".replace(",", " ")
-    liste.append(Controle("Carrés produits", OK, f"{nb} carrés de {p['resolution_m']:g} m, environ {surface:.1f} km²"
-                          + (f" (grille {p['methode_reference']})" if p.get("methode_reference") else "")))
+    gc = p.get("grille_controle") or {}
+    portee = ""
+    if gc:
+        portee = (f" (grille {gc['methode']}, livrée)" if gc.get("livree")
+                  else f" ({gc['methode']} : {gc['role']})")
+    liste.append(Controle("Carrés produits", OK, f"{nb} carrés de {p['resolution_m']:g} m, environ {surface:.1f} km²" + portee))
 
     # 1bis. Chaque méthode d'export a des données (ajout du 11/12/2026)
     methodes = getattr(resultat, "methodes", None) or {}
@@ -86,11 +90,23 @@ def controler(resultat) -> list[Controle]:
                           + (f" ; {hors} carré(s) hors de [{Z_MIN_PLAUSIBLE:g} ; {Z_MAX_PLAUSIBLE:g}] m" if hors else "")))
 
     # 6. Frontières et recouvrements en alerte (décalage de référence possible entre levés)
-    nb_f = int(front["alerte"].sum()) if not front.empty else 0
-    detail_f = (f"{nb_f} frontière(s) : " + _liste(front.loc[front["alerte"], "zone_projet"] + " / "
-                                                    + front.loc[front["alerte"], "zone_voisine"])) if nb_f else (
-        "lissage désactivé" if not p["lisser"] else "aucune")
-    liste.append(Controle("Frontières entre levés", ATTENTION if nb_f else OK, detail_f))
+    if methodes and p.get("representation") == "bruts":
+        liste.append(Controle("Frontières entre levés", OK, "sans objet (points bruts, jamais lissés)"))
+    elif methodes:      # une ligne par grille livrée (11/12/2026)
+        morceaux, total = [], 0
+        for n, m in methodes.items():
+            f = m.frontieres
+            k = int(f["alerte"].sum()) if not f.empty else 0
+            total += k
+            morceaux.append(f"{n} : " + (f"{k} en alerte ({_liste(f.loc[f['alerte'], 'zone_projet'] + ' / ' + f.loc[f['alerte'], 'zone_voisine'])})"
+                                         if k else ("lissage désactivé" if not p["lisser"] else "aucune en alerte")))
+        liste.append(Controle("Frontières entre levés", ATTENTION if total else OK, " ; ".join(morceaux)))
+    else:
+        nb_f = int(front["alerte"].sum()) if not front.empty else 0
+        detail_f = (f"{nb_f} frontière(s) : " + _liste(front.loc[front["alerte"], "zone_projet"] + " / "
+                                                        + front.loc[front["alerte"], "zone_voisine"])) if nb_f else (
+            "lissage désactivé" if not p["lisser"] else "aucune")
+        liste.append(Controle("Frontières entre levés", ATTENTION if nb_f else OK, detail_f))
     nb_r = int(paires["alerte"].sum()) if not paires.empty else 0
     detail_r = (f"{nb_r} recouvrement(s) : " + _liste(paires.loc[paires["alerte"], "zone_reference"] + " / "
                                                      + paires.loc[paires["alerte"], "zone_autre"])) if nb_r else "aucun"

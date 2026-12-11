@@ -98,9 +98,10 @@ def calculer(
 
     sources : d'où viennent les levés, une clé de catalogue.CHOIX_SOURCES (par défaut le socle Giros).
     representation, exclusions : la façon habituelle de choisir les méthodes d'export (voir methodes.py) :
-        representation="grille" ou "bruts", exclusions=["aucune", "priorite_carre", "emprise"] (une ou
-        plusieurs) ; par défaut grille + priorite_carre (le comportement historique). Le lissage ne touche
-        que les grilles.
+        representation="grille" (exclusions parmi "aucune", "priorite_carre", "emprise") ou "bruts"
+        ("aucune", "emprise") ; une ou plusieurs exclusions ; par défaut grille + priorite_carre (le
+        comportement historique). Le lissage ne touche que les grilles : pour des points bruts, lisser
+        vaut toujours False (sans objet).
     methodes : les mêmes, écrites en entier (["grille_priorite_carre", "grille_emprise"]) ; une seule
         représentation par export.
     masquer : ancien réglage, gardé pour les scripts : sans « methodes », masquer=True équivaut à
@@ -115,6 +116,8 @@ def calculer(
         methodes = ["grille_emprise"] if masquer else list(meth.DEFAUT)
     methodes = meth.normaliser(methodes)
     ref = meth.reference(methodes)
+    rep_export = meth.representation_de(methodes)
+    lisser = bool(lisser and rep_export == "grille")      # points bruts : jamais lissés (sans objet)
     date_cible = pd.Timestamp(date_cible).date()
     print(f"═══ Assemblage au {date_cible:%d/%m/%Y} – {catalogue.LIBELLES_SOURCES[sources]} – mode {mode} "
           f"– carrés de {resolution_m:g} m ═══")
@@ -137,7 +140,7 @@ def calculer(
         print(f"Méthode {nom} : {len(m.donnees):,} {meth.unite(nom)}".replace(",", " ")
               + (f", {m.retires:,} retirés".replace(",", " ") if m.retires else "")
               + (f", {int(m.donnees['lisse'].sum())} carrés lissés" if "lisse" in m.donnees else "")
-              + ("" if nom in methodes else " (référence des contrôles, non exportée)"))
+              + ("" if nom in methodes else f" ({meth.NOTE_GRILLE_CONTROLE})"))
     reference = produites[ref]
     grille, masquage, frontieres = reference.donnees, reference.masquage, reference.frontieres
     assemblage.resumer(grille)
@@ -150,8 +153,12 @@ def calculer(
         date_cible=str(date_cible), sources=sources, mode=mode, lisser=lisser, bande_m=bande_m,
         ecart_max_m=ecart_max_m, masquer=any(m.endswith("_emprise") for m in methodes),
         comblement_m=comblement_m, resolution_m=resolution_m,
-        methodes=methodes, methode_reference=ref,
-        carres_masques=int(masquage["carres_masques"].sum()) if not masquage.empty else 0,
+        representation=rep_export, methodes=methodes, methode_reference=ref,
+        # Retirés par l'exclusion « emprise », méthode par méthode (jamais un total global : 11/12/2026)
+        carres_masques_par_methode={n: int(m.retires) for n, m in produites.items()
+                                    if n in methodes and n.startswith("grille_") and n.endswith("_emprise")},
+        points_masques_par_methode={n: int(m.retires) for n, m in produites.items()
+                                    if n in methodes and n.startswith("bruts_") and n.endswith("_emprise")},
         surface_carre_m2=resolution_m ** 2, surface_min_alerte_m2=assemblage.SURFACE_MIN_M2,
         carres_min_alerte=assemblage.carres_minimum(resolution_m),
         # Sources réellement lues (ajout du 10/12/2026) : une source indisponible est écrite ici
@@ -159,7 +166,11 @@ def calculer(
         sources_indisponibles=cat.attrs.get("sources_indisponibles", {}),
         empreinte_leves=empreinte_leves(retenus),
         genere_le=datetime.now(config.FUSEAU).isoformat(timespec="seconds"),
-        nb_leves_catalogue=len(cat), nb_carres=len(grille),
+        nb_leves_catalogue=len(cat),
+        # La grille sur laquelle portent les contrôles d'espacement et de profondeur
+        grille_controle=dict(methode=ref, livree=ref in methodes, nb_carres=len(grille),
+                             role="méthode livrée, grille des contrôles qualité" if ref in methodes
+                             else meth.NOTE_GRILLE_CONTROLE),
     )
     resultat = Resultat(sel, grille, frontieres, paires, parametres, points=points, masquage=masquage,
                         methodes={n: produites[n] for n in methodes})

@@ -274,15 +274,25 @@ def test_methodes_grille(socle):
     for nom in noms:
         assert f'id="{nom}"' in page, nom
     assert page.count("Répartition par famille") == 3 and "plusieurs familles sont moyennées" in page
+    # Guide des paramètres : chiffres par méthode livrée
+    guide_html = (d / "guide_parametres.html").read_text(encoding="utf-8")
+    for nom in noms:
+        lisses = f'{int(res.methodes[nom].donnees["lisse"].sum()):,}'.replace(",", " ")
+        assert f'<b class="val">{lisses}</b> carrés lissés pour <code>{nom}</code>' in guide_html, nom
+    p = res.parametres
+    assert p["carres_masques_par_methode"] == {"grille_emprise": res.methodes["grille_emprise"].retires}
+    assert p["grille_controle"] == {**p["grille_controle"], "methode": "grille_aucune", "livree": True}
     # Les méthodes entrent dans l'identifiant : une autre liste, un autre dossier
     assert chaine.lancer("2026-06-01").dossier != d
 
 
 def test_methodes_bruts(socle):
     """Points bruts : jamais modifiés, seulement filtrés ; la grille de contrôle n'est pas exportée."""
-    res = chaine.calculer("2026-06-01", representation="bruts", exclusions=["aucune", "priorite_carre", "emprise"])
+    with pytest.raises(ValueError):          # « par carré » n'a pas de sens pour des points bruts
+        chaine.calculer("2026-06-01", representation="bruts", exclusions=["priorite_carre"])
+    res = chaine.calculer("2026-06-01", representation="bruts", exclusions=["aucune", "emprise"])
     m, n = res.methodes, len(res.points)
-    assert list(m) == ["bruts_aucune", "bruts_priorite_carre", "bruts_emprise"]
+    assert list(m) == ["bruts_aucune", "bruts_emprise"]
     assert res.parametres["methode_reference"] == "grille_priorite_carre"
     assert len(m["bruts_aucune"].donnees) == n
     assert len(m["bruts_emprise"].donnees) + m["bruts_emprise"].retires == n
@@ -293,17 +303,25 @@ def test_methodes_bruts(socle):
     # Les souilles (rang 1) ne sont jamais retirées ; des généraux le sont, sous le chenal
     assert (m["bruts_emprise"].donnees.famille == "souilles").sum() == (res.points.famille == "souilles").sum()
     assert set(m["bruts_emprise"].masquage.famille) <= {"chenal", "generaux"}
-    # Priorité par carré : aucun carré ne mélange deux familles
-    bp = m["bruts_priorite_carre"].donnees
-    cle = (np.floor(bp.x / 5).astype(int).astype(str) + "_" + np.floor(bp.y / 5).astype(int).astype(str))
-    assert bp.groupby(cle.to_numpy()).famille.nunique().max() == 1
+    # Documentation : aucun chiffre de lissage, lisser faux, grille de contrôle dite non livrée
+    p = res.parametres
+    assert p["lisser"] is False and p["representation"] == "bruts"
+    assert p["points_masques_par_methode"] == {"bruts_emprise": m["bruts_emprise"].retires}
+    assert p["carres_masques_par_methode"] == {}
+    assert p["grille_controle"]["livree"] is False and "non livrée" in p["grille_controle"]["role"]
+    assert "non livrée" in ctl.texte(res.controles) and "sans objet" in ctl.texte(res.controles)
     d = chaine.exporter(res).dossier
+    man = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
+    assert man["reglages"]["lisser"] is False and man["parametres"]["lisser"] is False
+    guide_html = (d / "guide_parametres.html").read_text(encoding="utf-8")
+    assert "carrés lissés" not in guide_html and guide_html.count("sans objet (points bruts, jamais lissés)") == 3
+    assert "grille de contrôle interne, non livrée" in guide_html
     assert not (d / "grille_priorite_carre").exists()
     man = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     assert man["methode_maillage"] == "bruts_aucune"
     assert len(chaine.lire_methode(exports.ouvrir(d), "bruts_emprise")) == len(m["bruts_emprise"].donnees)
     page = (d / "rapport_assemblage.html").read_text(encoding="utf-8")
-    assert page.count("Points bruts : jamais lissés") == 3
+    assert page.count("Points bruts : jamais lissés") == 2
     with pytest.raises(ValueError):
         chaine.calculer("2026-06-01", methodes=["grille_inconnue"])
     with pytest.raises(ValueError):
@@ -388,8 +406,9 @@ def test_masquage_souille_reference():
 def test_masquage_independant_du_lissage(socle):
     sans = chaine.calculer("2026-06-01", lisser=False, masquer=False)
     avec = chaine.calculer("2026-06-01", lisser=False, masquer=True)
-    assert avec.parametres["carres_masques"] > 0
-    assert len(avec.grille) == len(sans.grille) - avec.parametres["carres_masques"]
+    retires = avec.parametres["carres_masques_par_methode"]["grille_emprise"]
+    assert retires > 0 and "carres_masques" not in avec.parametres          # plus de compteur global
+    assert len(avec.grille) == len(sans.grille) - retires
     assert not avec.masquage.empty and set(avec.masquage["famille"]) == {"generaux"}
     html = rapports.rapport_assemblage(avec.grille, avec.frontieres, avec.recouvrements, avec.parametres, avec.masquage)
     assert "3. Masquage des levés secondaires" in html and "Levé prioritaire" in html

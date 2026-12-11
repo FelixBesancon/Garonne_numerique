@@ -128,7 +128,13 @@ def _en_tete(parametres: dict) -> str:
             + f"<b>Mode de sélection :</b> {escape(parametres['mode'])} &nbsp;|&nbsp; "
             f"<b>Carrés :</b> {r:g} m × {r:g} m ({_formater(r * r)} m²) &nbsp;|&nbsp; "
             f"<b>{'Méthodes' if noms else 'Masquage'} :</b> {escape(masquage)} &nbsp;|&nbsp; "
-            f"<b>Lissage{' (grilles)' if noms else ''} :</b> {'oui, bande ' + format(parametres['bande_m'], 'g') + ' m' if parametres['lisser'] else 'non'}</p>")
+            f"<b>Lissage :</b> {_lissage_texte(parametres)}</p>")
+
+
+def _lissage_texte(parametres: dict) -> str:
+    if parametres.get("representation") == "bruts":
+        return "sans objet (points bruts, jamais lissés)"
+    return f"oui, bande {parametres['bande_m']:g} m" if parametres["lisser"] else "non"
 
 
 def rapport_selection(sel: pd.DataFrame, parametres: dict) -> str:
@@ -166,7 +172,7 @@ def _section_methodes(methodes: dict, parametres: dict, numero: int) -> str:
     ref = parametres.get("methode_reference")
     note = ("<p>Chaque méthode est dans son sous-dossier et décrite en entier dans sa section. Les contrôles "
             f"d'espacement et de profondeur portent sur la grille <b>{escape(ref)}</b>"
-            + ("" if ref in methodes else " (calculée pour les contrôles, non exportée)") + ".</p>")
+            + ("" if ref in methodes else f" ({meth.NOTE_GRILLE_CONTROLE})") + ".</p>")
     tableau = pd.DataFrame(lignes)
     corps = "".join("<tr>" + "".join(f"<td style='white-space:normal'>{v}</td>" for v in l.values()) + "</tr>"
                     for l in lignes)
@@ -421,14 +427,21 @@ def _section_manifeste(manifeste) -> str:
 def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
           controles=None, manifeste=None, methodes: dict | None = None) -> str:
     comptes = sel["statut"].value_counts()
-    nb_alertes = int(frontieres["alerte"].sum()) if not frontieres.empty else 0
-    nb_alertes += int(paires["alerte"].sum()) if not paires.empty else 0
     boites = (f'<span class="boite ok">✓ {comptes.get(selection.OK, 0)} zones OK</span>'
               f'<span class="boite {"alerte" if comptes.get(selection.ALERTE, 0) else "ok"}">'
               f'⚠ {comptes.get(selection.ALERTE, 0)} zone(s) en alerte</span>'
               f'<span class="boite {"absent" if comptes.get(selection.ABSENT, 0) else "ok"}">'
-              f'✗ {comptes.get(selection.ABSENT, 0)} zone(s) absente(s)</span>'
-              f'<span class="boite {"alerte" if nb_alertes else "ok"}">{nb_alertes} écart(s) entre levés à signaler</span>')
+              f'✗ {comptes.get(selection.ABSENT, 0)} zone(s) absente(s)</span>')
+    nb_r = int(paires["alerte"].sum()) if not paires.empty else 0
+    if methodes:        # 11/12/2026 : recouvrements (communs) et frontières (par grille livrée) séparés
+        boites += f'<span class="boite {"alerte" if nb_r else "ok"}">{nb_r} recouvrement(s) en alerte</span>'
+        for nom, m in methodes.items():
+            if m.representation == "grille" and not m.frontieres.empty:
+                k = int(m.frontieres["alerte"].sum())
+                boites += f'<span class="boite {"alerte" if k else "ok"}">{escape(nom)} : {k} frontière(s) en alerte</span>'
+    else:
+        nb_alertes = nb_r + (int(frontieres["alerte"].sum()) if not frontieres.empty else 0)
+        boites += f'<span class="boite {"alerte" if nb_alertes else "ok"}">{nb_alertes} écart(s) entre levés à signaler</span>'
 
     def lien(nom, description):
         chemin = dossier / nom
@@ -479,7 +492,8 @@ def generer(dossier: Path, sel: pd.DataFrame, grille: pd.DataFrame,
     dossier = Path(dossier)
     pied = f"<footer>Bathymétrie GPMB – Jumeaux Numériques du Fleuve – généré le {datetime.now(config.FUSEAU):%d/%m/%Y %H:%M}</footer>"
     (dossier / "guide_parametres.html").write_text(
-        guide.page(parametres, sel, grille, frontieres, paires, style=_STYLE, pied=pied), encoding="utf-8")
+        guide.page(parametres, sel, grille, frontieres, paires, style=_STYLE, pied=pied, methodes=methodes),
+        encoding="utf-8")
     (dossier / "rapport_selection.html").write_text(rapport_selection(sel, parametres), encoding="utf-8")
     (dossier / "rapport_assemblage.html").write_text(rapport_assemblage(grille, frontieres, paires, parametres, masquage, methodes),
                                                     encoding="utf-8")

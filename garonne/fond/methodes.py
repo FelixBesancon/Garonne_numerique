@@ -35,13 +35,16 @@ from garonne.fond import assemblage
 REPRESENTATIONS = {"bruts": "Points bruts", "grille": "Grille"}
 EXCLUSIONS = {"aucune": "aucune exclusion", "priorite_carre": "priorité par carré",
               "emprise": "emprise des levés prioritaires"}
-METHODES = tuple(f"{r}_{e}" for r in REPRESENTATIONS for e in EXCLUSIONS)
-DEFAUT = ("grille_priorite_carre",)
+# « Par carré » n'a de sens que pour une grille : des points bruts se gardent tous ou se filtrent par emprise
+EXCLUSIONS_POSSIBLES = {"grille": ("aucune", "priorite_carre", "emprise"), "bruts": ("aucune", "emprise")}
+METHODES = tuple(f"{r}_{e}" for r in REPRESENTATIONS for e in EXCLUSIONS_POSSIBLES[r])
+DEFAUT = ("grille_priorite_carre",)          # sans choix explicite (scripts) : la grille historique
+# Cases précochées dans le formulaire, selon la représentation choisie
+EXCLUSIONS_PROPOSEES = {"grille": ("priorite_carre", "emprise"), "bruts": ("aucune", "emprise")}
+NOTE_GRILLE_CONTROLE = "grille de contrôle interne, non livrée, utilisée uniquement pour les contrôles qualité"
 
 EXPLICATIONS = {
     "bruts_aucune": "tous les sondages des levés retenus, un point par mesure",
-    "bruts_priorite_carre": "les sondages, sauf ceux d'une famille secondaire dans un carré où une famille "
-                            "prioritaire a des sondages",
     "bruts_emprise": "les sondages, sauf ceux d'un levé secondaire dans l'emprise d'un levé prioritaire",
     "grille_aucune": "moyenne de tous les sondages du carré, toutes familles confondues",
     "grille_priorite_carre": "moyenne des sondages de la famille prioritaire du carré (historique, bathy_globale)",
@@ -49,30 +52,17 @@ EXPLICATIONS = {
 }
 
 
-# Textes d'aide du formulaire (notebook 1), courts, au moment du choix
-AIDES_REPRESENTATION = {
-    "grille": "un carré de 5 m = la moyenne des sondages qu'il contient ; un carré sans sondage n'existe pas "
-              "(pas d'interpolation). Le lissage des raccords entre levés est possible.",
-    "bruts": "les sondages d'origine, un point par mesure, jamais modifiés (ni moyenne, ni lissage).",
-}
-LIBELLES_EXCLUSION = {"aucune": "Aucune : on garde tout", "priorite_carre": "Par carré",
-                      "emprise": "Par emprise"}
+# Textes du formulaire (notebook 1) : courts ; le détail est dans les cellules Markdown et la doc
+LIBELLES_REPRESENTATION = {"grille": "Grille", "bruts": "Points bruts"}
+AIDES_REPRESENTATION = {"grille": "moyenne des sondages par carré, sans interpolation",
+                        "bruts": "sondages d'origine, non modifiés"}
+LIBELLES_EXCLUSION = {"aucune": "Sans exclusion", "priorite_carre": "Par carré", "emprise": "Par emprise"}
 AIDES_EXCLUSION = {
-    "grille": {
-        "aucune": "moyenne de tous les sondages du carré, toutes familles confondues.",
-        "priorite_carre": "dans chaque carré, seule la famille prioritaire présente compte (souilles > chenal > "
-                          "généraux) : la grille historique, par défaut.",
-        "emprise": "comme « par carré », et en plus les carrés d'un levé secondaire situés dans toute l'emprise "
-                   "d'un levé prioritaire (trous entre ses lignes compris) sont retirés : par exemple les "
-                   "généraux intercalés entre les lignes du chenal.",
-    },
-    "bruts": {
-        "aucune": "tous les sondages des levés retenus.",
-        "priorite_carre": "on retire les sondages d'une famille secondaire là où leur carré de 5 m contient "
-                          "aussi des sondages d'une famille prioritaire.",
-        "emprise": "on retire les sondages d'un levé secondaire situés dans toute l'emprise d'un levé "
-                   "prioritaire (trous entre ses lignes compris), par exemple les généraux entre les lignes du chenal.",
-    },
+    "grille": {"aucune": "toutes les familles moyennées dans le carré",
+               "priorite_carre": "seule la famille prioritaire du carré",
+               "emprise": "par carré, et levés secondaires retirés sous l'emprise d'un prioritaire"},
+    "bruts": {"aucune": "tous les sondages",
+              "emprise": "sans les sondages secondaires sous l'emprise d'un prioritaire"},
 }
 
 
@@ -102,6 +92,9 @@ def normaliser(methodes) -> list[str]:
     if isinstance(methodes, str):
         methodes = [methodes]
     methodes = list(methodes or [])
+    if "bruts_priorite_carre" in methodes:
+        raise ValueError("« Par carré » ne s'applique qu'à une grille : pour des points bruts, choisir "
+                         "« sans exclusion » ou « par emprise ».")
     inconnues = [m for m in methodes if m not in METHODES]
     if inconnues:
         raise ValueError(f"Méthode(s) inconnue(s) : {', '.join(inconnues)} (attendu : {', '.join(METHODES)})")
@@ -113,9 +106,13 @@ def normaliser(methodes) -> list[str]:
     return [m for m in METHODES if m in methodes]
 
 
+def representation_de(methodes: list[str]) -> str:
+    return decomposer(methodes[0])[0]
+
+
 def reference(methodes: list[str]) -> str:
-    """La grille qui sert aux contrôles, aux rapports et à la carte : la première grille demandée,
-    sinon grille_priorite_carre (calculée pour les contrôles, non exportée)."""
+    """La grille qui sert aux contrôles et à la carte : la première grille demandée, sinon
+    grille_priorite_carre (NOTE_GRILLE_CONTROLE : calculée pour les contrôles, jamais livrée)."""
     grilles = [m for m in methodes if m.startswith("grille_")]
     return grilles[0] if grilles else "grille_priorite_carre"
 
@@ -151,16 +148,6 @@ class Methode:
 
 def _cellules(x, y, r):
     return np.floor(np.asarray(x) / r).astype(np.int64), np.floor(np.asarray(y) / r).astype(np.int64)
-
-
-def points_priorite_carre(points: pd.DataFrame, resolution_m: float) -> tuple[pd.DataFrame, int]:
-    """Les sondages de la famille prioritaire de leur carré (les autres sont retirés)."""
-    ix, iy = _cellules(points["x"], points["y"], float(resolution_m))
-    prio = points["famille"].map(assemblage.PRIORITE).to_numpy()
-    cle = pd.Series(ix * 4_294_967_296 + iy)
-    meilleure = pd.Series(prio).groupby(cle.to_numpy()).transform("min").to_numpy()
-    garde = prio == meilleure
-    return points[garde].reset_index(drop=True), int((~garde).sum())
 
 
 def points_emprise(points: pd.DataFrame, comblement_m: float, resolution_m: float) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -243,9 +230,6 @@ def produire(points: pd.DataFrame, methodes: list[str], resolution_m: float, lis
     for nom in methodes:
         if nom == "bruts_aucune":
             sortie[nom] = Methode(nom, points.reset_index(drop=True))
-        elif nom == "bruts_priorite_carre":
-            gardes, retires = points_priorite_carre(points, r)
-            sortie[nom] = Methode(nom, gardes, retires=retires)
         elif nom == "bruts_emprise":
             gardes, bilan = points_emprise(points, comblement_m, r)
             sortie[nom] = Methode(nom, gardes, masquage=bilan, retires=len(points) - len(gardes))
