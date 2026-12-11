@@ -1,0 +1,89 @@
+/---------------------------------------------------------------------
+/ $TITRE
+/ Garonne numerique - TELEMAC-3D v8p2 - hydrodynamique seule (sans GAIA, WAQTEL ni traceurs)
+/ Genere le $GENERE_LE par 4_modelisation (gabarit gabarits/t3d.cas, version $VERSION_GABARIT)
+/ Maillage $MAILLAGE_ID ; forcages $FORCAGES_ID
+/ Forcage : cotes et courants (U, V sur les plans) aux sections ouvertes, noeud par noeud,
+/ tires de Gironde XL 3D recale sur le SHOM (fichier binaire de bord), conditions de Thompson
+/---------------------------------------------------------------------
+TITLE = '$TITRE_COURT'
+
+/ Fichiers
+GEOMETRY FILE              = 'geometrie.slf'
+BOUNDARY CONDITIONS FILE   = 'conditions.cli'
+BINARY BOUNDARY DATA FILE  = 'bord.slf'
+BINARY BOUNDARY DATA FILE FORMAT = 'SERAFIN'
+FORTRAN FILE               = 'user_fortran'
+3D RESULT FILE             = '$RESULTAT_3D'
+2D RESULT FILE             = '$RESULTAT_2D'
+
+/ Temps : depart a l'etale de pleine mer ($DEPART UTC), $DUREE_H h, pas de $PAS s,
+/ sorties toutes les $SORTIE_MIN min ; les $CHAUFFE_H premieres heures (chauffe) sont a ecarter
+ORIGINAL DATE OF TIME      = $DATE
+ORIGINAL HOUR OF TIME      = $HEURE
+TIME STEP                  = $PAS
+NUMBER OF TIME STEPS       = $NB_PAS
+GRAPHIC PRINTOUT PERIOD    = $PERIODE_SORTIE
+LISTING PRINTOUT PERIOD    = $PERIODE_SORTIE
+VARIABLES FOR 2D GRAPHIC PRINTOUTS = U,V,H,S,B
+VARIABLES FOR 3D GRAPHIC PRINTOUTS = Z,U,V
+MASS-BALANCE               = YES
+
+/ Maillage vertical : $COUCHES plans resserres pres du fond (raison 1,2, comme Gironde XL)
+NUMBER OF HORIZONTAL LEVELS = $COUCHES
+MESH TRANSFORMATION         = 2
+
+/ Conditions initiales : niveau moyen des sections a l'etale, eau au repos
+INITIAL CONDITIONS          = 'CONSTANT ELEVATION'
+INITIAL ELEVATION           = $COTE_INITIALE
+
+/ Frontieres liquides : $FRONTIERES
+/ cotes et vitesses lues dans le fichier binaire de bord (les valeurs ci-dessous sont ignorees)
+PRESCRIBED ELEVATIONS       = $ZEROS
+PRESCRIBED VELOCITIES       = $ZEROS
+OPTION FOR LIQUID BOUNDARIES = $DEUX
+TREATMENT OF FLUXES AT THE BOUNDARIES = $DEUX
+
+/ Frottement : Nikuradse, ks = $KS_MM mm
+LAW OF BOTTOM FRICTION      = 5
+FRICTION COEFFICIENT FOR THE BOTTOM = $KS_M
+
+/ Turbulence (comme Gironde XL)
+VERTICAL TURBULENCE MODEL   = 2
+MIXING LENGTH MODEL         = 6
+HORIZONTAL TURBULENCE MODEL = 1
+COEFFICIENT FOR HORIZONTAL DIFFUSION OF VELOCITIES = 1.
+
+/ Forcages atmospheriques : aucun pour l'instant
+WIND                        = NO
+AIR PRESSURE                = NO
+CORIOLIS                    = YES
+CORIOLIS COEFFICIENT        = $CORIOLIS
+
+/ Bancs decouvrants
+TIDAL FLATS                 = YES
+OPTION FOR THE TREATMENT OF TIDAL FLATS = 1
+TREATMENT OF NEGATIVE DEPTHS = 2
+MINIMAL VALUE FOR DEPTH     = 0.1
+
+/ Numerique (repris de Gironde XL et du modele Ambes v3.1)
+NON-HYDROSTATIC VERSION     = NO
+SCHEME FOR ADVECTION OF VELOCITIES = 1
+SCHEME FOR ADVECTION OF DEPTH = 5
+FREE SURFACE GRADIENT COMPATIBILITY = 0.9
+IMPLICITATION FOR DEPTH     = 1.
+IMPLICITATION FOR VELOCITIES = 1.
+IMPLICITATION FOR DIFFUSION = 1.
+MASS-LUMPING FOR DEPTH      = 1
+MASS-LUMPING FOR VELOCITIES = 1
+MASS-LUMPING FOR DIFFUSION  = 1
+SOLVER FOR PROPAGATION      = 1
+PRECONDITIONING FOR PROPAGATION = 2
+ACCURACY FOR PROPAGATION    = 1.E-5
+MAXIMUM NUMBER OF ITERATIONS FOR PROPAGATION = 1000
+INITIAL GUESS FOR DEPTH     = 1
+ACCURACY FOR DIFFUSION OF VELOCITIES = 1.E-6
+PRECONDITIONING FOR DIFFUSION OF VELOCITIES = 2
+MAXIMUM NUMBER OF ITERATIONS FOR DIFFUSION OF VELOCITIES = 240
+MAXIMUM NUMBER OF ITERATIONS FOR ADVECTION SCHEMES = 2000
+MATRIX STORAGE              = 3

@@ -1,0 +1,378 @@
+"""
+chaine.py : d'un maillage et de forçages à un modèle TELEMAC-3D complet (étape 4).
+
+    maillage (étape 2) + forçages faits pour ce maillage (étape 3) + réglages (durée, frottement, pas)
+        -> fichier de calcul tiré du gabarit gabarits/t3d.cas
+        -> contrôles (fichier de bord, dates, mots-clés, caractères)
+        -> export, au choix :
+           - essai sur le hub   : <données>/exports/4_modelisation/essais/<zone>_AAAAMMJJ_<id>/ + lancer.sh
+           - dépôt Lisos        : <données>/exports/4_modelisation/lisos/<zone>_AAAAMMJJ_<id>/ + lisos.json,
+                                  .lisos.toml, README.md (à pousser sur GitLab)
+
+Les deux exports d'un même modèle (mêmes maillage, forçages, frottement, pas, couches) partagent une
+« empreinte du modèle » : c'est elle qui relie un dépôt Lisos à l'essai validé à l'étape 5.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from string import Template
+
+import numpy as np
+import pandas as pd
+from pyproj import Transformer
+
+from garonne import config, controles as ctl, exports
+from garonne.controles import ATTENTION, BLOQUANT, OK, Controle
+from garonne.telemac import bord as bord_mod
+from garonne.telemac import frontieres as cli
+from garonne.telemac.selafin import Selafin
+
+VERSION_GABARIT = "1"
+GABARIT = config.RACINE_PROJET / "gabarits" / "t3d.cas"
+USER_FORTRAN = config.RACINE_PROJET / "gabarits" / "user_fortran"
+MODES = {"essai": "Essai sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
+DUREE_ESSAI_COURT_H = 9.0          # passe la première basse mer (essai du modèle Ambès : 20 min sur 4 cœurs)
+SORTIE_MIN = 10
+KS_DEFAUT_MM = 7.0
+OMEGA = 7.2921e-5                  # vitesse de rotation de la Terre (rad/s)
+
+
+# ---------------------------------------------------------------- entrées
+def forcages_du_maillage(maillage: exports.Export) -> list[exports.Export]:
+    """Les forçages exportés pour ce maillage (les plus récents d'abord)."""
+    return [e for e in exports.lister("forcages") if e.manifeste.get("entrees", {}).get("maillage") == maillage.id]
+
+
+def coriolis(x: float, y: float) -> float:
+    """Coefficient de Coriolis 2 Ω sin(latitude) au centre de la zone (Lambert-93)."""
+    lat = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True).transform(x, y)[1]
+    return 2 * OMEGA * np.sin(np.radians(lat))
+
+
+def empreinte_modele(maillage_id: str, forcages_id: str, ks_mm: float, pas_s: float, couches: int) -> str:
+    texte = json.dumps([maillage_id, forcages_id, round(ks_mm, 3), round(pas_s, 3), int(couches), VERSION_GABARIT])
+    return hashlib.sha1(texte.encode()).hexdigest()[:10]
+
+
+# ---------------------------------------------------------------- calcul
+@dataclass
+class Resultat:
+    mode: str
+    maillage: exports.Export
+    forcages: exports.Export
+    reglages: dict
+    cas: str
+    nom_cas: str
+    resultats: tuple
+    controles: list = field(default_factory=list)
+    dossier: Path | None = None
+
+    @property
+    def exporte(self) -> bool:
+        return self.dossier is not None
+
+    @property
+    def rapport(self) -> Path | None:
+        return self.dossier / exports.RAPPORT if self.dossier else None
+
+
+def _utc(t) -> pd.Timestamp:
+    t = pd.Timestamp(t)
+    return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+
+
+def _ascii(texte: str) -> str:
+    """Sans accents (Lisos réécrit le fichier de calcul : on reste en ASCII)."""
+    import unicodedata
+    return unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode()
+
+
+def _nombre(v: float) -> str:
+    return f"{v:.6g}" if "." in f"{v:.6g}" or "e" in f"{v:.6g}" else f"{v:.6g}."
+
+
+def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "essai", duree_h: float | None = None,
+             ks_mm: float = KS_DEFAUT_MM, pas_s: float | None = None) -> Resultat:
+    """Prépare le fichier de calcul et les contrôles. Rien n'est écrit.
+
+    duree_h : durée simulée depuis le départ ; par défaut toute la durée des forçages.
+    pas_s   : pas de temps ; par défaut celui proposé par le maillage.
+    """
+    if mode not in MODES:
+        raise ValueError(f"Mode inconnu : {mode!r} (attendu : {', '.join(MODES)})")
+    mm, fm = maillage.manifeste, forcages.manifeste
+    zone = mm["reglages"]["zone"]
+    couches = int(mm.get("couches_verticales", 9))
+    pas_s = float(pas_s or mm.get("pas_de_temps_propose_s", 5.0))
+    depart = pd.Timestamp(fm["depart_utc"])
+    duree_max = float(fm["duree_calcul_h"])
+    duree_h = float(duree_max if duree_h is None else min(duree_h, duree_max))
+    nb_pas = int(round(duree_h * 3600 / pas_s))
+    periode = int(round(SORTIE_MIN * 60 / pas_s))
+    jour = f"{depart:%Y%m%d}"
+    suffixe = "essai" if mode == "essai" else f"{zone['id']}_{jour}"
+    resultats = (f"r2d_{suffixe}.slf", f"r3d_{suffixe}.slf")
+    frontieres = fm.get("frontieres", ["amont", "aval"])
+    n = len(frontieres)
+    valeurs = dict(
+        TITRE=_ascii(f"{zone['nom']} - {jour} - {MODES[mode]}"), TITRE_COURT=_ascii(f"{zone['id']} {jour} {mode}")[:72],
+        GENERE_LE=f"{datetime.now():%d/%m/%Y %H:%M}", VERSION_GABARIT=VERSION_GABARIT,
+        MAILLAGE_ID=maillage.id, FORCAGES_ID=forcages.id, RESULTAT_2D=resultats[0], RESULTAT_3D=resultats[1],
+        DEPART=f"{depart:%d/%m/%Y %H:%M}", DUREE_H=f"{duree_h:g}", PAS=_nombre(pas_s), SORTIE_MIN=SORTIE_MIN,
+        CHAUFFE_H=f"{(pd.Timestamp(fm['debut_interet_utc']) - depart).total_seconds() / 3600:.1f}",
+        DATE=f"{depart.year};{depart.month};{depart.day}", HEURE=f"{depart.hour};{depart.minute};{depart.second}",
+        NB_PAS=nb_pas, PERIODE_SORTIE=periode, COUCHES=couches, COTE_INITIALE=f"{fm['cote_initiale_ign69']:.3f}",
+        FRONTIERES=_ascii(" ; ".join(f"{k + 1} = section {nom}" for k, nom in enumerate(frontieres))),
+        ZEROS=";".join(["0."] * n), DEUX=";".join(["2"] * n), KS_MM=f"{ks_mm:g}", KS_M=_nombre(ks_mm / 1000),
+        CORIOLIS=f"{coriolis(zone['centre_x'], zone['centre_y']):.8f}",
+    )
+    cas = Template(GABARIT.read_text(encoding="utf-8")).substitute(valeurs)
+    reglages = dict(mode=mode, duree_h=duree_h, ks_mm=ks_mm, pas_s=pas_s, couches=couches, nb_pas=nb_pas,
+                    depart_utc=depart.isoformat(), version_gabarit=VERSION_GABARIT,
+                    empreinte_modele=empreinte_modele(maillage.id, forcages.id, ks_mm, pas_s, couches))
+    res = Resultat(mode, maillage, forcages, reglages, cas, f"t3d_{zone['id']}.cas", resultats)
+    res.controles = controler(res)
+    return res
+
+
+# ---------------------------------------------------------------- contrôles
+def fichier_dictionnaire() -> Path | None:
+    """Le dictionnaire des mots-clés de TELEMAC-3D, s'il est installé (GARONNE_TELEMAC)."""
+    racine = Path(config.reglage("GARONNE_TELEMAC", "/usr/local/gpmb/telemac_mascaret")).expanduser()
+    chemin = racine / "sources" / "telemac3d" / "telemac3d.dico"
+    return chemin if chemin.exists() else None
+
+
+def mots_cles(cas: str) -> list[str]:
+    noms = []
+    for ligne in cas.splitlines():
+        ligne = ligne.split("/")[0] if not ligne.lstrip().startswith("/") else ""
+        if "=" in ligne or ":" in ligne:
+            noms.append(re.split(r"[=:]", ligne, maxsplit=1)[0].strip().upper())
+    return [n for n in noms if n]
+
+
+def verifier_dictionnaire(cas: str, dico: Path) -> list[str]:
+    """Mots-clés du fichier de calcul absents du dictionnaire (anglais NOM1 ou français NOM)."""
+    texte = dico.read_text(encoding="latin-1", errors="replace")
+    connus = {m.upper().strip() for m in re.findall(r"^NOM1?\s*=\s*'([^']*)'", texte, flags=re.M)}
+    norm = lambda s: re.sub(r"\s+", " ", s)
+    connus = {norm(c) for c in connus}
+    return [m for m in mots_cles(cas) if norm(m) not in connus]
+
+
+def controler(res: Resultat) -> list[Controle]:
+    mm, fm, r = res.maillage.manifeste, res.forcages.manifeste, res.reglages
+    liste = []
+    # Forçages faits pour ce maillage
+    meme = fm.get("entrees", {}).get("maillage") == res.maillage.id
+    liste.append(Controle("Forçages faits pour ce maillage", OK if meme else BLOQUANT,
+                          f"forçages {res.forcages.id} ← maillage {fm.get('entrees', {}).get('maillage')}"
+                          + ("" if meme else f" (attendu : {res.maillage.id})")))
+    # Fichier de bord cohérent avec le .cli et couvrant la durée
+    try:
+        b = bord_mod.lire_bord(res.forcages.chemin("bord.slf"))
+        noeuds, types = cli.lire_cli(res.maillage.chemin("conditions.cli"))
+        liquides = [n for n, t in zip(noeuds, types) if t != "mur"]
+        ok_noeuds = list(b["noeuds"]) == liquides
+        duree_bord = float(b["temps"][-1]) / 3600
+        depart_bord = _utc(b["date_origine"]) if b["date_origine"] else None
+        ok_date = depart_bord is not None and abs((depart_bord - pd.Timestamp(r["depart_utc"])).total_seconds()) < 60
+        ok_plans = int(b["nplan"]) == r["couches"]
+        statut = OK if (ok_noeuds and ok_date and ok_plans and duree_bord >= r["duree_h"] - 1e-6) else BLOQUANT
+        liste.append(Controle("Fichier de bord", statut,
+                              f"{len(b['noeuds'])} nœuds ({'identiques à' if ok_noeuds else 'DIFFÉRENTS de'} ceux du .cli), "
+                              f"{b['nplan']} plans" + ("" if ok_plans else f" (le maillage en a {r['couches']} : refaire les forçages)")
+                              + f", {len(b['temps'])} pas de {(b['temps'][1] - b['temps'][0]) / 60:.0f} min ; "
+                              f"couvre {duree_bord:.1f} h pour {r['duree_h']:g} h simulées ; départ "
+                              + (f"{depart_bord:%d/%m %H:%M} UTC" if depart_bord is not None else "inconnu")
+                              + ("" if ok_date else " (différent du fichier de calcul)")))
+    except Exception as erreur:
+        liste.append(Controle("Fichier de bord", BLOQUANT, f"illisible : {erreur}"))
+    # Pas de temps et durée
+    propose = float(mm.get("pas_de_temps_propose_s", r["pas_s"]))
+    minutes = 20.0 * (mm["noeuds"] / 25694) * (r["couches"] / 9) * (r["nb_pas"] / 6480)
+    liste.append(Controle("Pas de temps et durée", ATTENTION if r["pas_s"] > propose * 1.5 else OK,
+                          f"pas de {r['pas_s']:g} s (proposé par le maillage : {propose:g} s), {r['nb_pas']} pas, "
+                          f"{r['duree_h']:g} h simulées ; environ {minutes:.0f} min sur 4 cœurs du hub"))
+    chauffe = (pd.Timestamp(fm["debut_interet_utc"]) - pd.Timestamp(fm["depart_utc"])).total_seconds() / 3600
+    liste.append(Controle("Chauffe", ATTENTION if chauffe < 0.5 else OK,
+                          f"{chauffe:.1f} h entre le départ (pleine mer) et le début de la période d'intérêt"))
+    # Caractères du fichier de calcul (Lisos réécrit le fichier : on reste en ASCII)
+    non_ascii = sorted({c for c in res.cas if ord(c) > 127})
+    liste.append(Controle("Caractères du fichier de calcul", ATTENTION if non_ascii else OK,
+                          "ASCII uniquement" if not non_ascii else f"caractères non ASCII : {''.join(non_ascii)}"))
+    # Dictionnaire TELEMAC
+    dico = fichier_dictionnaire()
+    if dico is None:
+        liste.append(Controle("Mots-clés (dictionnaire TELEMAC)", OK,
+                              "dictionnaire introuvable ici : vérification faite sur le hub (GARONNE_TELEMAC)"))
+    else:
+        inconnus = verifier_dictionnaire(res.cas, dico)
+        liste.append(Controle("Mots-clés (dictionnaire TELEMAC)", BLOQUANT if inconnus else OK,
+                              f"{len(mots_cles(res.cas))} mots-clés reconnus par {dico.name}" if not inconnus
+                              else "inconnus : " + ", ".join(inconnus)))
+    # Voyant du dépôt Lisos
+    if res.mode == "lisos":
+        valide = essai_valide(r["empreinte_modele"])
+        liste.append(Controle("Essai validé (étape 5)", OK if valide else ATTENTION,
+                              f"essai {valide} validé" if valide else
+                              "aucun essai identique validé à l'étape 5 : lancer d'abord un essai sur le hub"))
+    return liste
+
+
+def essai_valide(empreinte: str) -> str | None:
+    """Identifiant d'une validation favorable (étape 5) pour un essai de même empreinte, s'il y en a une."""
+    for v in exports.lister("validations"):
+        m = v.manifeste
+        if m.get("empreinte_modele") == empreinte and m.get("verdict") == "favorable":
+            return v.id
+    return None
+
+
+# ---------------------------------------------------------------- export
+ENV_TELEMAC = """# Environnement TELEMAC du JupyterHub (configuration gfortranHPC)
+export HOMETEL=${{HOMETEL:-{hometel}}}
+export SYSTELCFG=${{SYSTELCFG:-$(ls $HOMETEL/configs/systel*.cfg 2>/dev/null | head -1)}}
+export USETELCFG=${{USETELCFG:-gfortranHPC}}
+export PATH=$HOMETEL/scripts/python3:$PATH
+export PYTHONPATH=$HOMETEL/scripts/python3:$PYTHONPATH
+export LD_LIBRARY_PATH=$HOMETEL/builds/$USETELCFG/lib:$LD_LIBRARY_PATH
+"""
+
+
+def _lancer_sh(res: Resultat) -> str:
+    hometel = config.reglage("GARONNE_TELEMAC", "/usr/local/gpmb/telemac_mascaret")
+    return ("#!/bin/bash\n# Lance l'essai TELEMAC-3D en arrière-plan sur 4 cœurs (Garonne numérique, étape 4).\n"
+            "# Suivre l'avancement : tail -f calcul.log   (Ctrl+C arrête l'affichage, pas le calcul)\n"
+            "cd \"$(dirname \"$0\")\"\n" + ENV_TELEMAC.format(hometel=hometel)
+            + f"nohup telemac3d.py --ncsize 4 {res.nom_cas} > calcul.log 2>&1 &\n"
+            "echo $! > calcul.pid\n"
+            "echo \"Calcul lancé (processus $(cat calcul.pid)). Suivi : tail -f $(pwd)/calcul.log\"\n")
+
+
+def _readme_lisos(res: Resultat) -> str:
+    z = res.maillage.manifeste["reglages"]["zone"]
+    r = res.reglages
+    return f"""# {z['nom']} : modèle TELEMAC-3D
+
+Dépôt généré par Garonne numérique (étape 4) le {datetime.now():%d/%m/%Y}, pour la plateforme Lisos.
+
+| Élément | Valeur |
+|---|---|
+| Fichier de calcul | `{res.nom_cas}` (réglage « Steering File » de l'étude Lisos) |
+| Maillage | `geometrie.slf`, `conditions.cli` ({res.maillage.manifeste['noeuds']} nœuds, {r['couches']} plans) |
+| Forçages | `bord.slf` : cotes et courants aux sections ouvertes (Gironde XL recalé sur le SHOM) |
+| Départ | {pd.Timestamp(r['depart_utc']):%d/%m/%Y %H:%M} UTC, {r['duree_h']:g} h, pas de {r['pas_s']:g} s |
+| Frottement | Nikuradse, ks = {r['ks_mm']:g} mm |
+| Résultats | `{res.resultats[0]}`, `{res.resultats[1]}` (sorties toutes les {SORTIE_MIN} min) |
+| Empreinte du modèle | `{r['empreinte_modele']}` (la même que l'essai validé sur le hub) |
+
+Exports d'origine : maillage `{res.maillage.id}`, forçages `{res.forcages.id}`.
+"""
+
+
+LISOS_JSON = {"SERVICES_OPEN_DATA": [], "SIMULATION_VIGILANCE": {"Hydraulique": 0, "Qualité_de_l'eau": 0},
+              "SIMULATION_TYPE": "3D"}
+
+
+def exporter(res: Resultat, forcer: bool = False) -> Resultat:
+    if not ctl.exportable(res.controles) and not forcer:
+        raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
+    z = res.maillage.manifeste["reglages"]["zone"]
+    etape = "essais" if res.mode == "essai" else "lisos"
+    nom = f"{z['id']}_{pd.Timestamp(res.reglages['depart_utc']):%Y%m%d}"
+    export = exports.creer(etape, nom, entrees={"maillage": res.maillage.id, "forcages": res.forcages.id},
+                           reglages=res.reglages)
+    d = export.dossier
+    (d / res.nom_cas).write_text(res.cas, encoding="ascii", errors="replace")
+    shutil.copy(res.maillage.chemin("geometrie.slf"), d / "geometrie.slf")
+    shutil.copy(res.maillage.chemin("conditions.cli"), d / "conditions.cli")
+    shutil.copy(res.forcages.chemin("bord.slf"), d / "bord.slf")
+    shutil.copytree(USER_FORTRAN, d / "user_fortran", dirs_exist_ok=True)
+    fichiers = {"cas": res.nom_cas, "geometrie": "geometrie.slf", "cli": "conditions.cli", "bord": "bord.slf",
+                "fortran": "user_fortran/user_mesh_transf.f", "rapport": exports.RAPPORT}
+    if res.mode == "essai":
+        lanceur = d / "lancer.sh"
+        lanceur.write_text(_lancer_sh(res), encoding="utf-8")
+        lanceur.chmod(0o755)
+        fichiers["lanceur"] = "lancer.sh"
+    else:
+        (d / "lisos.json").write_text(json.dumps(LISOS_JSON, indent=2, ensure_ascii=False), encoding="utf-8")
+        (d / ".lisos.toml").write_text('version = "1.0"\n\n[telemac.results]\ngenerate_visualizations = true\nfiles = [\n'
+                                       f'    "{res.resultats[0]}",\n    "{res.resultats[1]}"\n]\n', encoding="utf-8")
+        (d / "README.md").write_text(_readme_lisos(res), encoding="utf-8")
+        fichiers.update(lisos="lisos.json", lisos_toml=".lisos.toml", readme="README.md")
+    export.manifeste.update(
+        description=f"{MODES[res.mode]} : {z['nom']}, départ {pd.Timestamp(res.reglages['depart_utc']):%d/%m/%Y %H:%M} UTC",
+        mode=res.mode, empreinte_modele=res.reglages["empreinte_modele"], resultats=list(res.resultats),
+        fichiers=fichiers, controles=[c.en_dict() for c in res.controles], bilan_controles=ctl.bilan(res.controles))
+    export.ecrire_manifeste()
+    _rapport(res, export)
+    res.dossier = d
+    print(f"Export : {d}")
+    return res
+
+
+def _rapport(res: Resultat, export: exports.Export):
+    from html import escape
+    from garonne.fond.rapports import _STYLE
+    r = res.reglages
+    liens = " · ".join(f'<a href="{escape(os.path.relpath(e.dossier / exports.RAPPORT, export.dossier))}">{t}</a>'
+                       for e, t in ((res.maillage, "maillage"), (res.forcages, "forçages")))
+    if res.mode == "essai":
+        suite = f"""<h2>Lancer l'essai</h2><p>Depuis le notebook (bouton « Lancer l'essai »), ou dans un terminal :</p>
+<pre>{escape(str(export.dossier))}/lancer.sh
+tail -f {escape(str(export.dossier))}/calcul.log</pre>
+<p>Ensuite : valider les niveaux simulés contre le SHOM dans <code>5_validation</code>.</p>"""
+    else:
+        suite = f"""<h2>Pousser sur GitLab</h2><p>Dans un terminal, avec le dépôt GitLab de l'étude Lisos déjà cloné
+(remplacer <code>CHEMIN_DU_DEPOT</code>) :</p>
+<pre>cp -r {escape(str(export.dossier))}/. CHEMIN_DU_DEPOT/
+cd CHEMIN_DU_DEPOT
+rm -f manifeste.json rapport.html
+git add -A
+git commit -m "Modèle {escape(res.maillage.manifeste['reglages']['zone']['id'])} du {pd.Timestamp(r['depart_utc']):%d/%m/%Y}"
+git push</pre>
+<p>Puis, sur Lisos : réglage <b>Steering File</b> = <code>{escape(res.nom_cas)}</code>, et <b>Run Job</b>.</p>"""
+    page = f"""<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Modélisation</title><style>{_STYLE}</style></head>
+<body><h1>{escape(MODES[res.mode])} : {escape(res.maillage.manifeste['reglages']['zone']['nom'])}</h1>
+<p><b>Export</b> <code>{escape(export.dossier.name)}</code> ; fait à partir du {liens}. Empreinte du modèle
+<code>{escape(r['empreinte_modele'])}</code>.</p>
+<h2>Contrôles avant export {ctl.VOYANTS[ctl.bilan(res.controles)]}</h2>{ctl.tableau_html(res.controles)}
+{suite}
+<h2>Fichier de calcul</h2><pre style="font-size:.85em">{escape(res.cas)}</pre>
+<footer>Garonne numérique, étape 4 (modélisation), généré le {datetime.now():%d/%m/%Y %H:%M}</footer></body></html>"""
+    export.rapport.write_text(page, encoding="utf-8")
+
+
+# ---------------------------------------------------------------- lancement et suivi (essai)
+def lancer_essai(dossier: Path) -> str:
+    """Lance lancer.sh en arrière-plan (le calcul continue si le notebook est fermé)."""
+    sortie = subprocess.run(["bash", str(Path(dossier) / "lancer.sh")], capture_output=True, text=True, timeout=60)
+    return (sortie.stdout + sortie.stderr).strip()
+
+
+def suivi(dossier: Path) -> dict:
+    """Avancement d'un essai, d'après calcul.log : pas atteint, pourcentage, fin, erreur."""
+    dossier = Path(dossier)
+    journal = dossier / "calcul.log"
+    nb_pas = exports.ouvrir(dossier).manifeste.get("reglages", {}).get("nb_pas")
+    if not journal.exists():
+        return dict(etat="pas lancé", pas=0, nb_pas=nb_pas, pourcentage=0.0, fin=None)
+    texte = journal.read_text(errors="replace")
+    pas = [int(m) for m in re.findall(r"ITERATION\s+(\d+)", texte)]
+    dernier = max(pas) if pas else 0
+    fini = "CORRECT END OF RUN" in texte.upper() or "MY WORK IS DONE" in texte.upper()
+    erreur = any(m in texte.upper() for m in ("PLANTE", "ERROR", "ARRET", "STOP 1"))
+    etat = "terminé" if fini else ("erreur" if erreur else "en cours")
+    return dict(etat=etat, pas=dernier, nb_pas=nb_pas, pourcentage=100.0 * dernier / nb_pas if nb_pas else 0.0,
+                fin=fini, extrait="\n".join(texte.splitlines()[-15:]))

@@ -59,14 +59,17 @@ def _moyenne_verticale(champ, Z):
     return _trapeze(champ, Z, axis=1) / h
 
 
+RAISON_PLANS = 1.2
+
+
 def _largeurs(x, y):
     L = np.r_[0, np.hypot(np.diff(x), np.diff(y))]
     return 0.5 * (np.r_[L[1:], 0] + L)
 
 
 def construire(sim: parent_mod.Simulation, deform: Deformation, sections: list, noms: list,
-               x_noeuds, y_noeuds, fond_noeuds, axe_aval) -> Conditions:
-    """Les conditions aux sections, aux instants deform.tau."""
+               x_noeuds, y_noeuds, fond_noeuds, axe_aval, nplan: int | None = None) -> Conditions:
+    """Les conditions aux sections, aux instants deform.tau, sur nplan plans (par défaut ceux du parent)."""
     noeuds = [n for s in sections for n in s]
     xb, yb = np.asarray(x_noeuds)[noeuds], np.asarray(y_noeuds)[noeuds]
     fond = np.asarray(fond_noeuds)[noeuds]
@@ -116,4 +119,32 @@ def construire(sim: parent_mod.Simulation, deform: Deformation, sections: list, 
         debit_vise[nom] = pd.Series(vise, index=deform.tau)
         debit_impose[nom] = pd.Series(q_nous * fq, index=deform.tau)
         facteurs[nom] = fq
+
+    # 5. autant de plans que notre maillage (le fichier de bord doit en avoir autant que le calcul)
+    if nplan and nplan != Z.shape[1]:
+        Z, U, V = replanifier(Z, U, V, nplan)
     return Conditions(deform.tau, sections, noms, xb, yb, Z, U, V, debit_vise, debit_impose, facteurs)
+
+
+def positions_plans(nplan: int, raison: float = RAISON_PLANS) -> np.ndarray:
+    """Position relative des plans entre le fond (0) et la surface (1), comme user_mesh_transf.f (raison 1,2)."""
+    k = np.arange(nplan)
+    return (1 - raison ** k) / (1 - raison ** (nplan - 1))
+
+
+def replanifier(Z, U, V, nplan: int):
+    """Passe de Z.shape[1] plans à nplan plans (même répartition resserrée près du fond), U et V interpolés
+    linéairement selon la position relative dans la colonne d'eau."""
+    zb, zs = Z[:, :1, :], Z[:, -1:, :]
+    h = np.maximum(zs - zb, 1e-6)
+    r_ancien = (Z - zb) / h                                   # (pas, plans, nœuds)
+    r_neuf = positions_plans(nplan)
+    Zn = zb + r_neuf[None, :, None] * (zs - zb)
+    # indice du plan ancien juste en dessous, pour chaque (pas, plan neuf, nœud)
+    sup = np.stack([(r_ancien <= r + 1e-12).sum(1) for r in r_neuf], axis=1).clip(1, Z.shape[1] - 1)
+    inf = sup - 1
+    ra, rb = np.take_along_axis(r_ancien, inf, 1), np.take_along_axis(r_ancien, sup, 1)
+    w = np.clip((r_neuf[None, :, None] - ra) / np.maximum(rb - ra, 1e-9), 0, 1)
+    Un = (1 - w) * np.take_along_axis(U, inf, 1) + w * np.take_along_axis(U, sup, 1)
+    Vn = (1 - w) * np.take_along_axis(V, inf, 1) + w * np.take_along_axis(V, sup, 1)
+    return Zn, Un, Vn

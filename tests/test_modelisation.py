@@ -1,0 +1,122 @@
+"""Tests de l'étape 4 (modélisation) : maillage et forçages fabriqués comme dans test_forcages.
+
+Lancer depuis la racine du dépôt : `python -m pytest tests -q`
+"""
+import json
+
+import pandas as pd
+import pytest
+
+from garonne import controles as ctl
+from garonne import exports
+from garonne.forcages import chaine as fch
+from garonne.forcages import parent
+from garonne.modelisation import chaine as mod
+from garonne.references import maregraphes
+
+import test_forcages as tf
+
+
+@pytest.fixture
+def entrees(tmp_path, monkeypatch):
+    monkeypatch.setenv("GARONNE_DONNEES", str(tmp_path / "data"))
+    monkeypatch.setenv("GARONNE_TELEMAC", str(tmp_path / "telemac"))
+    m = tf._maillage_essai(tmp_path, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    tf._ecrire_parent(d)
+    obs = lambda site, debut, fin: tf.shom_ign69(pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")) \
+        + maregraphes.MAREGRAPHES[site]["dzhref"]
+    res = fch.calculer(m, parent.inventaire()[0], tf.JOUR + pd.Timedelta(hours=20), duree_h=24, observations=obs)
+    fch.exporter(res)
+    return m, exports.ouvrir(res.dossier), tmp_path
+
+
+def _valeur(cas, cle):
+    for ligne in cas.splitlines():
+        if ligne.split("=")[0].strip() == cle:
+            return ligne.split("=", 1)[1].strip()
+
+
+def test_fichier_de_calcul(entrees):
+    m, f, _ = entrees
+    assert mod.forcages_du_maillage(m)[0].id == f.id
+    res = mod.calculer(m, f, "essai", duree_h=9)
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    assert all(ord(c) < 128 for c in res.cas)
+    depart = pd.Timestamp(f.manifeste["depart_utc"])
+    assert _valeur(res.cas, "ORIGINAL DATE OF TIME") == f"{depart.year};{depart.month};{depart.day}"
+    assert _valeur(res.cas, "ORIGINAL HOUR OF TIME") == f"{depart.hour};{depart.minute};{depart.second}"
+    pas = m.manifeste["pas_de_temps_propose_s"]
+    assert int(_valeur(res.cas, "NUMBER OF TIME STEPS")) == round(9 * 3600 / pas)
+    assert float(_valeur(res.cas, "INITIAL ELEVATION")) == pytest.approx(f.manifeste["cote_initiale_ign69"], abs=1e-3)
+    assert _valeur(res.cas, "OPTION FOR LIQUID BOUNDARIES") == "2;2"
+    assert _valeur(res.cas, "NUMBER OF HORIZONTAL LEVELS") == str(m.manifeste["couches_verticales"])
+    # Plus long que les forçages : ramené à leur durée
+    long = mod.calculer(m, f, "essai", duree_h=500)
+    assert long.reglages["duree_h"] == pytest.approx(f.manifeste["duree_calcul_h"])
+
+
+def test_empreinte_commune_essai_lisos(entrees):
+    m, f, _ = entrees
+    a = mod.calculer(m, f, "essai", duree_h=9)
+    b = mod.calculer(m, f, "lisos")
+    assert a.reglages["empreinte_modele"] == b.reglages["empreinte_modele"]
+    assert mod.calculer(m, f, "lisos", ks_mm=3).reglages["empreinte_modele"] != b.reglages["empreinte_modele"]
+
+
+def test_exports(entrees):
+    m, f, _ = entrees
+    essai = mod.exporter(mod.calculer(m, f, "essai", duree_h=9))
+    for nom in ("t3d_" + m.manifeste["reglages"]["zone"]["id"] + ".cas", "geometrie.slf", "conditions.cli", "bord.slf",
+                "user_fortran/user_mesh_transf.f", "lancer.sh", "manifeste.json", "rapport.html"):
+        assert (essai.dossier / nom).exists(), nom
+    assert "telemac3d.py --ncsize 4" in (essai.dossier / "lancer.sh").read_text()
+    man = exports.ouvrir(essai.dossier).manifeste
+    assert man["entrees"] == {"maillage": m.id, "forcages": f.id}
+    assert essai.dossier.parent.name == "essais"
+
+    lisos = mod.exporter(mod.calculer(m, f, "lisos"))
+    assert lisos.dossier.parent.name == "lisos"
+    assert json.loads((lisos.dossier / "lisos.json").read_text())["SIMULATION_TYPE"] == "3D"
+    toml = (lisos.dossier / ".lisos.toml").read_text()
+    assert lisos.resultats[0] in toml and lisos.resultats[1] in toml
+    assert not (lisos.dossier / "lancer.sh").exists()
+    # Pas encore d'essai validé : voyant orange
+    assert ctl.bilan(lisos.controles) == ctl.ATTENTION
+
+
+def test_forcages_d_un_autre_maillage(entrees):
+    m, f, _ = entrees
+    f.manifeste["entrees"] = {"maillage": "autre"}
+    res = mod.calculer(m, f, "essai")
+    assert not ctl.exportable(res.controles)
+    with pytest.raises(RuntimeError):
+        mod.exporter(res)
+
+
+def test_dictionnaire(entrees, tmp_path):
+    m, f, racine = entrees
+    dico = racine / "telemac" / "sources" / "telemac3d" / "telemac3d.dico"
+    dico.parent.mkdir(parents=True)
+    connus = mod.mots_cles(mod.GABARIT.read_text().replace("$", ""))
+    dico.write_text("".join(f"NOM = 'FR{k}'\nNOM1 = '{c}'\n" for k, c in enumerate(connus)), encoding="latin-1")
+    assert mod.fichier_dictionnaire() == dico
+    res = mod.calculer(m, f, "essai", duree_h=9)
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    dico.write_text(dico.read_text(encoding="latin-1").replace("NOM1 = 'TIME STEP'\n", ""), encoding="latin-1")
+    res = mod.calculer(m, f, "essai", duree_h=9)
+    assert not ctl.exportable(res.controles)
+    assert "TIME STEP" in ctl.texte(res.controles)
+
+
+def test_suivi(entrees):
+    m, f, _ = entrees
+    essai = mod.exporter(mod.calculer(m, f, "essai", duree_h=9))
+    assert mod.suivi(essai.dossier)["etat"] == "pas lancé"
+    nb = essai.reglages["nb_pas"]
+    (essai.dossier / "calcul.log").write_text(f" ITERATION {nb // 2}    TIME: 1 H\n")
+    s = mod.suivi(essai.dossier)
+    assert s["etat"] == "en cours" and s["pourcentage"] == pytest.approx(50, abs=1)
+    (essai.dossier / "calcul.log").write_text(f" ITERATION {nb}\n CORRECT END OF RUN\n")
+    assert mod.suivi(essai.dossier)["etat"] == "terminé"
