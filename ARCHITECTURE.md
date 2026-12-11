@@ -30,7 +30,7 @@ Chaque notebook part du livrable du précédent, propose ses réglages par formu
 un aperçu et des contrôles avant d'exporter, puis donne un lien vers ce qu'il a produit.
 
 Chaque étape a son dossier à la racine du dépôt (`0_socle/`, `1_bathymetrie/`, `2_maillage/`…), et
-ses exports un dossier du même nom sous `~/data/garonne/` : on suit le parcours dans l'ordre des
+ses exports un dossier du même nom sous `~/data/garonne_numerique/exports/` : on suit le parcours dans l'ordre des
 numéros (organisation du 11/12/2026).
 
 | N° | Notebook | Part de | Livrable |
@@ -72,7 +72,7 @@ coût de calcul en direct, aperçu du maillage avant export.
 Tout ce qui vient de l'extérieur et dépend de la période : données du modèle parent (fichiers ou API),
 découpe autour de la zone, recalage sur les marégraphes SHOM, météo (vent et pression), choix de
 l'heure de départ (étale) et de la chauffe. Les appels aux API et les données téléchargées sont faits
-ici et gardés en cache, pour être réutilisés par plusieurs modélisations.
+ici et gardés dans `entrees/`, pour être réutilisés par plusieurs modélisations.
 
 **4. Modélisation**
 Assemble un maillage et des forçages en un modèle TELEMAC-3D complet (fichier de calcul à partir d'un
@@ -170,19 +170,30 @@ garonne-numerique/
 
 ### 3.2 Les données (hors du dépôt)
 
+Un seul dossier, deux parties : ce qui **entre** (déposé à la main ou téléchargé, jamais modifié par
+les calculs) et ce qui **sort** (les exports des notebooks). Organisation du 11/12/2026, qui remplace
+`~/data/socle`, `~/data/giros_brut` et `~/data/garonne/` (commandes de déplacement dans `DEMARRAGE.md`).
+
 ```
-~/data/garonne/
-├── entrees/
-│   └── gironde_xl/         simulations de Gironde XL déposées (gir2d / gir3d, telles quelles)
-├── 1_bathymetrie/          AAAAMMJJ_<sources>_<id>/
-├── 2_maillage/             <zone>_<préréglage>_<id>/
-├── 3_forcages/             <zone>_AAAAMMJJ_<id>/
-├── 4_modelisation/
-│   ├── essais/             <zone>_AAAAMMJJ_<id>/
-│   └── lisos/              <zone>_AAAAMMJJ_<id>/
-├── 5_validation/           <id du modèle>/
-└── cache/                  données téléchargées (SHOM, météo, IGN), emprises des levés : purgeables
+~/data/garonne_numerique/              (GARONNE_DONNEES, modifiable dans .env)
+├── entrees/                           ce qu'on dépose, ou que le projet télécharge
+│   ├── giros/                         fichiers .xyz de Giros, tels que téléchargés
+│   ├── gironde_xl/geometrie/          géométrie de Gironde XL (étape 2)
+│   ├── gironde_xl/simulations/        simulations de Gironde XL de chaque période (étape 3)
+│   └── shom/                          observations SHOM téléchargées
+└── exports/                           ce que produisent les notebooks, un dossier par étape
+    ├── 0_socle/                    le socle des levés (sans manifeste), emprises des levés
+    ├── 1_bathymetrie/              AAAAMMJJ_<sources>_<id>/
+    ├── 2_maillage/                 <zone>_<préréglage>_<id>/
+    ├── 3_forcages/                 <zone>_AAAAMMJJ_<id>/
+    ├── 4_modelisation/
+    │   ├── essais/                 <zone>_AAAAMMJJ_<id>/
+    │   └── lisos/                  <zone>_AAAAMMJJ_<id>/
+    └── 5_validation/               <id du modèle>/
 ```
+
+Les clés (Vigie, jeton GitLab) ne sont jamais dans ce dossier : elles restent dans `~/.secrets/` et
+le fichier `.env`.
 
 `<id>` est un identifiant court calculé à partir des données d'entrée et des réglages. Deux exports
 identiques portent donc le même identifiant, ce qui évite les doublons.

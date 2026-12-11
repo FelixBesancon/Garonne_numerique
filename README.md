@@ -52,15 +52,20 @@ rapport de ce qu'il a produit.
 
 ## Où sont les résultats
 
-Les exports ne sont jamais dans le dépôt. Ils sont rangés sous `~/data/garonne/` (modifiable dans
-`.env`), un dossier par étape :
+Les données ne sont jamais dans le dépôt. Elles sont rangées dans un seul dossier, en deux parties :
+ce qu'on dépose (`entrees/`) et ce que produisent les notebooks (`exports/`).
 
 ```
-~/data/garonne/
-├── 1_bathymetrie/  2_maillage/  3_forcages/
-├── 4_modelisation/essais/  4_modelisation/lisos/
-├── 5_validation/
-└── cache/
+~/data/garonne_numerique/              (GARONNE_DONNEES, modifiable dans .env)
+├── entrees/                           ce qu'on dépose, ou que le projet télécharge
+│   ├── giros/                         fichiers .xyz de Giros, tels que téléchargés
+│   ├── gironde_xl/geometrie/          géométrie de Gironde XL (étape 2)
+│   ├── gironde_xl/simulations/        simulations de Gironde XL de chaque période (étape 3)
+│   └── shom/                          observations SHOM téléchargées
+└── exports/                           ce que produisent les notebooks, un dossier par étape
+    ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/
+    ├── 4_modelisation/essais/  4_modelisation/lisos/
+    └── 5_validation/
 ```
 
 Chaque export contient ses fichiers de données, un `manifeste.json` (d'où il vient, avec quels

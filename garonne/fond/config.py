@@ -7,8 +7,9 @@ valeurs par défaut qu'avant.
 
 | Variable du .env | Rôle | Valeur par défaut |
 |---|---|---|
-| GARONNE_SOCLE | socle construit depuis Giros (lecture seule) | ~/data/socle |
+| GARONNE_SOCLE | socle construit depuis Giros (lu par l'étape 1) | <données>/exports/0_socle |
 | GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
+| GARONNE_GIROS_BRUT | fichiers .xyz de Giros, tels que téléchargés | <données>/entrees/giros |
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie | ~/.secrets/vigie-jupyter-storage.json |
 """
 
@@ -22,19 +23,22 @@ RACINE_PROJET = config_projet.RACINE_PROJET
 DOSSIER_REFERENTIELS = RACINE_PROJET / "referentiels"
 
 # ── Dossiers des données (hors du code) ──────────────────────────────────────
-# Les fonds produits vont dans le dossier d'export de l'étape 1 (~/data/garonne/1_bathymetrie/).
+# Les fonds produits vont dans le dossier d'export de l'étape 1 (<données>/exports/1_bathymetrie/).
 DOSSIER_TRAVAIL = config_projet.dossier_etape("fonds")
-DOSSIER_CACHE = config_projet.dossier_etape("cache")
 
 # Socle : les levés de la plateforme Giros (chenal, souilles, généraux, historique depuis 2022),
-# construit par 0_socle/construction_socle.ipynb. Lu en LECTURE SEULE par l'assemblage.
-DOSSIER_SOCLE = Path(config_projet.reglage("GARONNE_SOCLE", "~/data/socle")).expanduser()
+# construit par 0_socle/construction_socle.ipynb (<données>/exports/0_socle). Lu en LECTURE SEULE par
+# l'assemblage.
+DOSSIER_SOCLE = Path(config_projet.reglage("GARONNE_SOCLE") or config_projet.dossier_etape("socle")).expanduser()
+# Fichiers .xyz de Giros, tels que téléchargés (entrée de construction_socle)
+DOSSIER_GIROS_BRUT = Path(config_projet.reglage("GARONNE_GIROS_BRUT") or config_projet.dossier_entree("giros")).expanduser()
 # Ancien socle (base Parquet du projet précédent), gardé pour comparaison. LECTURE SEULE.
 DOSSIER_SOCLE_ANCIEN = Path(config_projet.reglage("GARONNE_SOCLE_ANCIEN", "~/data/parquet-bathy")).expanduser()
 
-# Emprises des levés (rectangle de chaque levé), calculées une fois puis gardées en cache.
-# Correction du 10/12/2026 : ce fichier était utilisé par catalogue.ajouter_emprises() sans être défini.
-FICHIER_EMPRISES = DOSSIER_CACHE / "fond" / "emprises_leves.parquet"
+# Emprises des levés (rectangle de chaque levé), calculées une fois puis gardées à côté du socle
+# (effacées quand le socle est reconstruit). Correction du 10/12/2026 : ce fichier était utilisé par
+# catalogue.ajouter_emprises() sans être défini.
+FICHIER_EMPRISES = DOSSIER_SOCLE / "emprises_leves.parquet"
 
 # ── Fuseau horaire (le serveur est en UTC) ───────────────────────────────────
 FUSEAU = ZoneInfo("Europe/Paris")
@@ -60,5 +64,5 @@ def verifier_cle_vigie() -> Path:
 
 def creer_dossiers() -> None:
     """Crée les dossiers de données s'ils n'existent pas (sans rien effacer)."""
-    for dossier in (DOSSIER_TRAVAIL, FICHIER_EMPRISES.parent):
+    for dossier in (DOSSIER_TRAVAIL, DOSSIER_SOCLE):
         dossier.mkdir(parents=True, exist_ok=True)

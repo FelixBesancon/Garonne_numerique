@@ -152,7 +152,7 @@ def lister(etape: str) -> list[Export]:
 def trouver(identifiant_export: str) -> Export | None:
     """Retrouve un export par son identifiant, quelle que soit l'étape."""
     for etape in config.ETAPES:
-        if etape == "cache":
+        if etape == "socle":            # le socle n'a pas de manifeste
             continue
         for export in lister(etape):
             if export.id == identifiant_export:
@@ -164,7 +164,7 @@ def utilisateurs(identifiant_export: str) -> list[Export]:
     """Exports qui utilisent l'export donné (directement)."""
     trouves = []
     for etape in config.ETAPES:
-        if etape == "cache":
+        if etape == "socle":            # le socle n'a pas de manifeste
             continue
         for export in lister(etape):
             if identifiant_export in export.manifeste.get("entrees", {}).values():

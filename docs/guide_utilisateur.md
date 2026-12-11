@@ -35,16 +35,14 @@ Le fichier `.env` dit où sont les données et les clés sur votre compte. Il n'
 cp .env.exemple .env
 ```
 
-Puis l'ouvrir et l'adapter. Les valeurs par défaut conviennent sur le compte de Félix :
+Puis l'ouvrir et l'adapter. En général, rien à changer :
 
 | Variable | Rôle | Par défaut |
 |---|---|---|
-| `GARONNE_DONNEES` | où ranger les exports | `~/data/garonne` |
-| `GARONNE_SOCLE` | socle des levés Giros (lecture seule) | `~/data/socle` |
-| `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
-| `GARONNE_GIROS_BRUT` | fichiers bruts téléchargés de Giros | `~/data/giros_brut` |
+| `GARONNE_DONNEES` | le dossier des données du projet (`entrees/` et `exports/`) | `~/data/garonne_numerique` |
 | `GARONNE_CLE_VIGIE` | clé d'accès au bucket Vigie | `~/.secrets/vigie-jupyter-storage.json` |
-| `GARONNE_GEOMETRIE_PARENT` | géométrie de Gironde XL (`girxl_GC_MOR1808tm_93V5.slf`, dépôt Gironde XL 3D) | `~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf` |
+| `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
+| `GARONNE_GIROS_BRUT`, `GARONNE_SOCLE`, `GARONNE_GEOMETRIE_PARENT` | facultatifs : mettre ces dossiers ailleurs que dans `GARONNE_DONNEES` | dans `entrees/` et `exports/` |
 | `GARONNE_JETON_GITLAB` | jeton GitLab (étape 4) | vide |
 | `GARONNE_TELEMAC` | installation de TELEMAC | `/usr/local/gpmb/telemac_mascaret` |
 
@@ -75,7 +73,7 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 - Chaque export est un dossier qui contient ses données, un `manifeste.json` (d'où il vient, avec
   quels réglages, quels contrôles) et un `rapport.html` (lisible dans n'importe quel navigateur).
   Le notebook affiche un lien vers ce rapport.
-- Les exports sont rangés par étape sous `~/data/garonne/`. Le notebook `outils/nettoyage` (à venir) permet
+- Les exports sont rangés par étape sous `~/data/garonne_numerique/exports/`. Le notebook `outils/nettoyage` (à venir) permet
   de faire de la place.
 
 ## Étape 1 : fond à date (`1_bathymetrie/1_fond_a_date.ipynb`)
@@ -144,7 +142,7 @@ Le fichier `controle_fond.slf` de l'export s'ouvre dans QGIS ou BlueKenue pour v
 Prépare la cote et les courants à imposer aux deux sections ouvertes du maillage pendant la période
 étudiée, à partir de Gironde XL recalé sur le marégraphe du SHOM le plus proche. Il faut avoir déposé
 une **simulation de Gironde XL qui couvre la période** (fichiers 2D et 3D) dans
-`~/data/garonne/entrees/gironde_xl/` : voir `DEMARRAGE.md`, étape 7.
+`~/data/garonne_numerique/entrees/gironde_xl/simulations/` : voir `DEMARRAGE.md`, étape 7.
 
 1. *Run → Run All Cells* : la préparation liste les simulations déposées et la période fiable de chacune.
 2. Dans le formulaire (section 4), choisir le **maillage**, la **simulation**, le **début** de la période

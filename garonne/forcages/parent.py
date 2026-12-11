@@ -1,4 +1,4 @@
-"""Résultats du modèle parent (Gironde XL 3D) déposés dans ~/data/garonne/entrees/gironde_xl/.
+"""Résultats du modèle parent (Gironde XL 3D) déposés dans <données>/entrees/gironde_xl/simulations/.
 
 **Pourquoi il en faut.** Le modèle local ne couvre qu'un morceau du fleuve. À ses deux sections ouvertes,
 il faut lui imposer à chaque instant le niveau et les courants sur toute la hauteur d'eau : c'est le
@@ -36,7 +36,7 @@ MOTIF_DATE = re.compile(r"(20\d{2})(\d{2})(\d{2})")
 
 def dossier_entrees() -> Path:
     """Dossier imposé où déposer les simulations de Gironde XL."""
-    return config.dossier_donnees() / "entrees" / "gironde_xl"
+    return config.dossier_entree("gironde_xl_simulations")
 
 
 @dataclass

@@ -7,7 +7,7 @@ chaine.py : d'un maillage exporté et d'une période aux forçages du modèle (�
         -> conditions aux deux sections ouvertes, au pas de 10 min                (conditions.py)
         -> contrôles, puis export
 
-Un export est rangé dans ~/data/garonne/3_forcages/<zone>_AAAAMMJJ_<id>/ :
+Un export est rangé dans <données>/exports/3_forcages/<zone>_AAAAMMJJ_<id>/ :
     bord.slf                 fichier binaire de bord de TELEMAC-3D (cote des plans, U, V aux sections)
     maregraphe.csv           niveaux au marégraphe : parent brut, parent recalé, SHOM
     extrema.csv              pleines et basses mers appariées (parent / SHOM) qui ont servi au recalage
@@ -80,9 +80,9 @@ def lire_maillage(export: exports.Export) -> Maillage:
 
 # ---------------------------------------------------------------- SHOM (avec cache)
 def observations_shom(site: str, debut, fin) -> pd.Series:
-    """Observations SHOM en m ZH, gardées en cache (cache/shom/) pour les relances."""
+    """Observations SHOM en m ZH, gardées dans <données>/entrees/shom/ pour les relances."""
     debut, fin = pd.Timestamp(debut).floor("h"), pd.Timestamp(fin).ceil("h")
-    cache = config.dossier_etape("cache") / "shom" / f"{maregraphes.MAREGRAPHES[site]['id']}_{debut:%Y%m%d%H}_{fin:%Y%m%d%H}.csv"
+    cache = config.dossier_entree("shom") / f"{maregraphes.MAREGRAPHES[site]['id']}_{debut:%Y%m%d%H}_{fin:%Y%m%d%H}.csv"
     if cache.exists():
         s = pd.read_csv(cache, index_col=0, parse_dates=True).iloc[:, 0]
         s.index = pd.DatetimeIndex(s.index).tz_convert("UTC") if s.index.tz else pd.DatetimeIndex(s.index).tz_localize("UTC")

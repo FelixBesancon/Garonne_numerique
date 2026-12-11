@@ -24,7 +24,7 @@ Les valeurs aux sections viennent du modèle **Gironde XL 3D**, qui couvre tout 
 
 Il faut donc, pour chaque période étudiée, **une simulation de Gironde XL qui la couvre** : les fichiers
 `…gir2d…_AAAAMMJJ_3j.slf` (2D) et `…gir3d…_AAAAMMJJ_3j.slf` (3D, 9 plans ; un extrait autour de la zone
-suffit), déposés dans `~/data/garonne/entrees/gironde_xl/` (voir `DEMARRAGE.md`, étape 7).
+suffit), déposés dans `~/data/garonne_numerique/entrees/gironde_xl/simulations/` (voir `DEMARRAGE.md`, étape 7).
 
 Chaque simulation couvre J 00 h → J+3 00 h UTC au pas horaire, mais **repart d'un état figé** (le
 16/02/2025) : ses 5 premières heures ne sont pas fiables et ne sont jamais utilisées. Le fichier 3D n'a
@@ -62,7 +62,7 @@ Gardées pour plus tard, à étudier :
 ## Comment ça marche
 
 ```
- maillage (étape 2)    période      simulation Gironde XL (entrees/gironde_xl)     SHOM (API, cache)
+ maillage (étape 2)    période      simulation Gironde XL (entrees)    SHOM (API, entrees/shom)
          │                │                     │                                       │
          └────────────────┴─────────────────────┴───────────────────────────────────────┘
                                          ▼
@@ -73,7 +73,7 @@ Gardées pour plus tard, à étudier :
                                          ▼
  3. CONDITIONS   conditions.py   cote des plans, U, V aux nœuds des sections, toutes les 10 min
                                          ▼
- 4. CONTRÔLES, puis EXPORT       ~/data/garonne/3_forcages/<zone>_AAAAMMJJ_<id>/
+ 4. CONTRÔLES, puis EXPORT       ~/data/garonne_numerique/exports/3_forcages/<zone>_AAAAMMJJ_<id>/
 ```
 
 ### 1. Le recalage sur le SHOM
@@ -94,8 +94,8 @@ la main ; au Marquis, le formulaire propose ceux du 09/09/2026 (avance 104 min a
 Gironde XL 0,58 m trop haut aux PM, 1,04 m trop bas aux BM).
 
 Les observations SHOM sont en m ZH : elles sont converties en IGN69 avec l'écart propre à chaque
-marégraphe (`garonne/references/maregraphes.py`). Elles sont gardées en cache
-(`~/data/garonne/cache/shom/`).
+marégraphe (`garonne/references/maregraphes.py`). Elles sont gardées dans
+`~/data/garonne_numerique/entrees/shom/`, pour ne pas les télécharger deux fois.
 
 ### 2. L'heure de départ et la chauffe
 
@@ -133,7 +133,7 @@ Méthode du modèle Ambès v3.1, rendue générique :
 ## Ce que contient un export
 
 ```
-~/data/garonne/3_forcages/<zone>_AAAAMMJJ_<id>/
+~/data/garonne_numerique/exports/3_forcages/<zone>_AAAAMMJJ_<id>/
 ├── bord.slf          fichier binaire de bord de TELEMAC-3D (BINARY BOUNDARY DATA FILE)
 ├── maregraphe.csv    niveaux au marégraphe : Gironde XL brut, recalé (imposé), SHOM (m IGN69)
 ├── extrema.csv       pleines et basses mers appariées qui ont servi au recalage

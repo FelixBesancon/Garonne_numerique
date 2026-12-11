@@ -147,7 +147,7 @@ def _section_sources(p):
     c += boite(10, 10, 210, 92, "Plateforme Giros (SFTPGo)", ["fichiers .xyz des hydrographes", "2022 → aujourd'hui, + généraux", "téléchargés à la main"], True, "#555")
     c += _fleche(222, 56, 286, 56)
     c += _texte(254, 48, "préparation", 10, "#555", "middle")
-    c += boite(290, 10, 230, 92, "Socle Giros  (~/data/socle)", ["construction_socle.ipynb :", "inventaire, corrections,", "un Parquet par levé"], "socle" in actives, C)
+    c += boite(290, 10, 230, 92, "Socle Giros (exports/0_socle)", ["construction_socle.ipynb :", "inventaire, corrections,", "un Parquet par levé"], "socle" in actives, C)
     c += boite(290, 118, 230, 80, "Vigie (bucket Google Cloud)", ["levés au fil de l'eau", "pas encore de généraux", "ni d'historique"], "vigie" in actives, G)
     c += boite(290, 214, 230, 64, "Ancien socle (parquet-bathy)", ["pour comparaison,", "à supprimer après validation"], "ancien_socle" in actives, S)
     for y in (56, 158, 246):
