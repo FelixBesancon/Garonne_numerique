@@ -89,12 +89,13 @@ hydrographes.
 2. Dans le formulaire (section 4), choisir la **date cible** et, si besoin, les réglages. Les valeurs
    par défaut sont celles de NOUVEAU_bathymetrie : socle Giros, levé le plus récent avant la date,
    carrés de 5 m, lissage sur 100 m, méthode `grille_priorite_carre`.
-   Les **méthodes d'export** (une case par méthode, au moins une) disent quoi écrire, un sous-dossier
-   chacune : **points bruts** (les sondages d'origine, jamais modifiés) ou **grille** (moyenne par carré),
-   avec une exclusion des levés secondaires **aucune**, **par carré** (`priorite_carre`, la famille
-   prioritaire du carré) ou **par emprise** (tout ce qui est dans l'emprise d'un levé prioritaire est
-   retiré, par exemple les généraux intercalés entre les lignes du chenal). Ordre de priorité :
-   1. souilles, 2. chenal, 3. généraux. Le lissage ne touche que les grilles.
+   Les **méthodes d'export** se choisissent en deux temps : une **représentation**, **grille** (moyenne
+   par carré, par défaut) ou **points bruts** (les sondages d'origine, jamais modifiés), puis une ou
+   plusieurs **exclusions des levés secondaires**, un sous-dossier chacune : **aucune**, **par carré**
+   (la famille prioritaire du carré, par défaut) ou **par emprise** (tout ce qui est dans l'emprise d'un
+   levé prioritaire est retiré, par exemple les généraux intercalés entre les lignes du chenal).
+   L'explication de chaque case s'affiche à côté. Ordre de priorité : 1. souilles, 2. chenal,
+   3. généraux. Le lissage ne touche que les grilles.
 3. Cliquer sur **« Calculer l'aperçu »** (une dizaine de secondes). Rien n'est encore écrit. S'affichent :
    les contrôles, les points d'attention (zones sans levé, frontières et recouvrements en alerte) et la
    carte du fond.

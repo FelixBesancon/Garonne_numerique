@@ -91,18 +91,26 @@ def calculer(
     resolution_m: float = assemblage.RESOLUTION_M,
     sources: str = catalogue.SOURCE_DEFAUT,
     methodes: list[str] | None = None,
+    representation: str | None = None,
+    exclusions: list[str] | None = None,
 ) -> Resultat:
     """Calcule le fond à une date, sans rien écrire sur le disque.
 
     sources : d'où viennent les levés, une clé de catalogue.CHOIX_SOURCES (par défaut le socle Giros).
-    methodes : les méthodes d'export (voir methodes.py), par exemple ["bruts_emprise", "grille_emprise"] ;
-        par défaut ["grille_priorite_carre"] (le comportement historique). Le lissage ne touche que les grilles.
+    representation, exclusions : la façon habituelle de choisir les méthodes d'export (voir methodes.py) :
+        representation="grille" ou "bruts", exclusions=["aucune", "priorite_carre", "emprise"] (une ou
+        plusieurs) ; par défaut grille + priorite_carre (le comportement historique). Le lissage ne touche
+        que les grilles.
+    methodes : les mêmes, écrites en entier (["grille_priorite_carre", "grille_emprise"]) ; une seule
+        représentation par export.
     masquer : ancien réglage, gardé pour les scripts : sans « methodes », masquer=True équivaut à
         ["grille_emprise"] et masquer=False à ["grille_priorite_carre"].
     comblement_m : pour définir l'emprise d'un levé, les trous de moins de 2 × comblement_m entre ses
         lignes de sondage sont comblés (25 m par défaut : lignes espacées jusqu'à 50 m).
     """
     catalogue.verifier_sources(sources)     # erreur claire si la clé est inconnue (avant tout calcul)
+    if representation is not None or exclusions is not None:
+        methodes = meth.construire(representation or "grille", exclusions or ["priorite_carre"])
     if methodes is None:
         methodes = ["grille_emprise"] if masquer else list(meth.DEFAUT)
     methodes = meth.normaliser(methodes)
@@ -177,17 +185,15 @@ def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -
     """Écrit l'export du fond : un sous-dossier par méthode, et les rapports communs.
     Refusé si un contrôle est bloquant (sauf forcer=True).
 
-    sondages : ancien réglage (gardé pour les scripts) : ajoute la méthode bruts_aucune si elle manque.
+    sondages : réglage du 11/12/2026 au matin, remplacé le jour même par la représentation « bruts »
+        (methodes=["bruts_aucune"]) : un export n'a plus qu'une représentation.
     """
+    if sondages:
+        raise ValueError("sondages=True est remplacé par la représentation « bruts » : "
+                         "chaine.calculer(..., methodes=[\"bruts_aucune\"]) dans un export à part.")
     if not ctl.exportable(resultat.controles) and not forcer:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(resultat.controles))
     p = resultat.parametres
-    if sondages and "bruts_aucune" not in resultat.methodes and resultat.points is not None:
-        resultat.methodes = {**meth.produire(resultat.points, ["bruts_aucune"], p["resolution_m"], False, 0, 0, 0),
-                             **resultat.methodes}
-        p["methodes"] = meth.normaliser(list(resultat.methodes))
-        resultat.methodes = {n: resultat.methodes[n] for n in p["methodes"]}
-        p["resume_methodes"] = {n: m.resume() for n, m in resultat.methodes.items()}
     reglages = {cle: p[cle] for cle in CLES_REGLAGES}
     export = exports.creer(ETAPE, nom_export(p), entrees={}, reglages=reglages)
     dossier = export.dossier

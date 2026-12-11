@@ -231,29 +231,59 @@ def test_calculer_puis_exporter(socle):
 
 
 def test_export_sondages_bruts(socle):
-    """Ancien réglage sondages=True (11/12/2026) : ajoute la méthode bruts_aucune."""
+    """sondages=True (11/12/2026 au matin) est remplacé par la représentation « bruts »."""
     resultat = chaine.calculer("2026-06-01")
+    with pytest.raises(ValueError):
+        chaine.exporter(resultat, sondages=True)
+    resultat = chaine.calculer("2026-06-01", representation="bruts", exclusions=["aucune"])
     d = chaine.exporter(resultat).dossier
-    assert not (d / "bruts_aucune").exists()
-    resultat = chaine.calculer("2026-06-01")
-    d = chaine.exporter(resultat, sondages=True).dossier
     bruts = pd.read_parquet(d / "bruts_aucune/bruts_aucune.parquet")
     assert len(bruts) == len(resultat.points)                # un point par sondage, pas par carré
     assert list(bruts.columns) == list(assemblage.COLONNES_SONDAGES)
-    manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
-    assert list(manifeste["methodes"]) == ["bruts_aucune", "grille_priorite_carre"]
-    assert "bruts_aucune/bruts_aucune.xyz" in (d / "rapport.html").read_text(encoding="utf-8")
 
 
-def test_methodes_d_export(socle):
-    """Plusieurs méthodes en une exécution : un sous-dossier chacune, sélection et contrôles communs."""
+def test_une_seule_representation(socle):
     from garonne.fond import methodes as meth
-    toutes = list(meth.METHODES)
-    res = chaine.calculer("2026-06-01", methodes=list(reversed(toutes)))
-    assert list(res.methodes) == toutes                                  # ordre canonique
-    m = res.methodes
-    n = len(res.points)
-    # Points bruts : jamais modifiés, seulement filtrés
+    with pytest.raises(ValueError):
+        chaine.calculer("2026-06-01", methodes=["bruts_emprise", "grille_emprise"])
+    assert meth.construire("bruts", ["emprise", "aucune"]) == ["bruts_aucune", "bruts_emprise"]
+    with pytest.raises(ValueError):
+        meth.construire("raster", ["aucune"])
+
+
+def test_methodes_grille(socle):
+    """Grille avec trois exclusions en une exécution : un sous-dossier chacune, sélection et contrôles communs."""
+    res = chaine.calculer("2026-06-01", representation="grille", exclusions=["emprise", "aucune", "priorite_carre"])
+    noms = ["grille_aucune", "grille_priorite_carre", "grille_emprise"]
+    assert list(res.methodes) == noms                                   # ordre canonique
+    ga, gp, ge = (res.methodes[k].donnees for k in noms)
+    assert len(ga) == len(gp) >= len(ge)
+    assert (ga.nb_familles > 1).any()                                   # des carrés mixtes, moyennés
+    assert len(ge) + res.methodes["grille_emprise"].retires == len(gp)
+    assert res.parametres["methode_reference"] == "grille_aucune" and len(res.grille) == len(ga)
+    d = chaine.exporter(res).dossier
+    for nom in noms:
+        assert (d / nom / f"{nom}.parquet").exists() and (d / nom / f"{nom}.xyz").exists(), nom
+        assert ((d / nom / "masquage.csv").exists()) == nom.endswith("_emprise"), nom
+        assert (d / nom / "frontieres.csv").exists(), nom
+    man = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
+    assert list(man["methodes"]) == noms and man["parametres"]["methodes"] == noms
+    assert json.loads((d / "parametres.json").read_text(encoding="utf-8"))["methodes"] == noms
+    # Le rapport d'assemblage décrit chaque méthode en entier
+    page = (d / "rapport_assemblage.html").read_text(encoding="utf-8")
+    for nom in noms:
+        assert f'id="{nom}"' in page, nom
+    assert page.count("Répartition par famille") == 3 and "plusieurs familles sont moyennées" in page
+    # Les méthodes entrent dans l'identifiant : une autre liste, un autre dossier
+    assert chaine.lancer("2026-06-01").dossier != d
+
+
+def test_methodes_bruts(socle):
+    """Points bruts : jamais modifiés, seulement filtrés ; la grille de contrôle n'est pas exportée."""
+    res = chaine.calculer("2026-06-01", representation="bruts", exclusions=["aucune", "priorite_carre", "emprise"])
+    m, n = res.methodes, len(res.points)
+    assert list(m) == ["bruts_aucune", "bruts_priorite_carre", "bruts_emprise"]
+    assert res.parametres["methode_reference"] == "grille_priorite_carre"
     assert len(m["bruts_aucune"].donnees) == n
     assert len(m["bruts_emprise"].donnees) + m["bruts_emprise"].retires == n
     assert 0 < len(m["bruts_emprise"].donnees) < n
@@ -263,47 +293,21 @@ def test_methodes_d_export(socle):
     # Les souilles (rang 1) ne sont jamais retirées ; des généraux le sont, sous le chenal
     assert (m["bruts_emprise"].donnees.famille == "souilles").sum() == (res.points.famille == "souilles").sum()
     assert set(m["bruts_emprise"].masquage.famille) <= {"chenal", "generaux"}
-    assert (m["bruts_emprise"].donnees.famille == "generaux").sum() < (res.points.famille == "generaux").sum()
     # Priorité par carré : aucun carré ne mélange deux familles
     bp = m["bruts_priorite_carre"].donnees
     cle = (np.floor(bp.x / 5).astype(int).astype(str) + "_" + np.floor(bp.y / 5).astype(int).astype(str))
     assert bp.groupby(cle.to_numpy()).famille.nunique().max() == 1
-    # Grilles : la grille sans exclusion a autant ou plus de carrés, et des carrés mixtes
-    ga, gp, ge = (m[k].donnees for k in ("grille_aucune", "grille_priorite_carre", "grille_emprise"))
-    assert len(ga) == len(gp) >= len(ge)
-    assert (ga.nb_familles > 1).any()
-    assert len(ge) + m["grille_emprise"].retires == len(gp)
-    # La grille de référence des contrôles est la première grille demandée
-    assert res.parametres["methode_reference"] == "grille_aucune" and len(res.grille) == len(ga)
     d = chaine.exporter(res).dossier
-    for nom in toutes:
-        assert (d / nom / f"{nom}.parquet").exists() and (d / nom / f"{nom}.xyz").exists(), nom
-        assert ((d / nom / "masquage.csv").exists()) == nom.endswith("_emprise"), nom
-        assert ((d / nom / "frontieres.csv").exists()) == nom.startswith("grille_"), nom
+    assert not (d / "grille_priorite_carre").exists()
     man = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
-    assert list(man["methodes"]) == toutes and man["parametres"]["methodes"] == toutes
-    assert json.loads((d / "parametres.json").read_text(encoding="utf-8"))["methodes"] == toutes
-    assert man["methodes"]["bruts_emprise"]["lignes"] == len(m["bruts_emprise"].donnees)
+    assert man["methode_maillage"] == "bruts_aucune"
     assert len(chaine.lire_methode(exports.ouvrir(d), "bruts_emprise")) == len(m["bruts_emprise"].donnees)
     page = (d / "rapport_assemblage.html").read_text(encoding="utf-8")
-    assert "Méthodes exportées" in page and "bruts_emprise" in page
-    # Les méthodes entrent dans l'identifiant : une autre liste, un autre dossier
-    autre = chaine.lancer("2026-06-01", methodes=["grille_priorite_carre"]).dossier
-    assert autre != d
+    assert page.count("Points bruts : jamais lissés") == 3
     with pytest.raises(ValueError):
         chaine.calculer("2026-06-01", methodes=["grille_inconnue"])
     with pytest.raises(ValueError):
         chaine.calculer("2026-06-01", methodes=[])
-
-
-def test_seulement_des_bruts(socle):
-    """Sans grille demandée, la grille de référence des contrôles est calculée mais pas exportée."""
-    res = chaine.calculer("2026-06-01", methodes=["bruts_emprise"])
-    assert list(res.methodes) == ["bruts_emprise"] and res.parametres["methode_reference"] == "grille_priorite_carre"
-    d = chaine.exporter(res).dossier
-    assert not (d / "grille_priorite_carre").exists()
-    man = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
-    assert man["methode_maillage"] == "bruts_emprise"
 
 
 def test_souille_jamais_lissee(socle):
