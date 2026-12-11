@@ -228,6 +228,27 @@ def test_calculer_puis_exporter(socle):
     assert len(chaine.ouvrir(d)["grille"]) == len(resultat.grille)
 
 
+def test_export_sondages_bruts(socle):
+    """Option « Exporter aussi les sondages bruts » (ajout du 11/12/2026) : décochée par défaut."""
+    resultat = chaine.calculer("2026-06-01")
+    d = chaine.exporter(resultat).dossier
+    assert not (d / "sondages_bruts.xyz").exists() and not (d / "sondages_bruts.parquet").exists()
+    manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
+    assert manifeste["sondages_exportes"] is False and "sondages_parquet" not in manifeste["fichiers"]
+
+    resultat = chaine.calculer("2026-06-01")
+    d = chaine.exporter(resultat, sondages=True).dossier     # mêmes réglages : même dossier, remplacé
+    assert (d / "sondages_bruts.xyz").exists() and (d / "sondages_bruts.parquet").exists()
+    bruts = pd.read_parquet(d / "sondages_bruts.parquet")
+    assert len(bruts) == len(resultat.points)                # un point par sondage, pas par carré
+    assert list(bruts.columns) == list(assemblage.COLONNES_SONDAGES)
+    xyz = np.loadtxt(d / "sondages_bruts.xyz")
+    assert xyz.shape == (len(resultat.points), 3)
+    manifeste = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
+    assert manifeste["sondages_exportes"] is True
+    assert manifeste["fichiers"]["sondages_parquet"] == "sondages_bruts.parquet"
+
+
 def test_souille_jamais_lissee(socle):
     resultat = chaine.calculer("2026-06-01")
     souille = resultat.grille[resultat.grille["famille"] == "souilles"]

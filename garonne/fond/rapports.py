@@ -311,6 +311,8 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
                 ("rapport_assemblage.html", "La bathymétrie produite : cotes, répartition, masquage, lissage, frontières, recouvrements")]
     fichiers = [("bathy_globale.xyz", "Résultat « X Y Z » (QGIS, Civil 3D, TELEMAC…)"),
                 ("bathy_globale.parquet", "Résultat au format Parquet (Python, DuckDB)"),
+                ("sondages_bruts.xyz", "Sondages des levés retenus, un point par mesure (option décochée par défaut)"),
+                ("sondages_bruts.parquet", "Les mêmes sondages, avec famille, zone et date, au format Parquet"),
                 ("selection.csv", "Sélection au format tableur"),
                 ("frontieres.csv", "Bilan des frontières au format tableur"),
                 ("recouvrements.csv", "Recouvrements entre levés au format tableur"),

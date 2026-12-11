@@ -19,7 +19,9 @@ pour chaque zone, le levé le plus pertinent.
 5. **Recouvrement** : comparer les levés là où ils se superposent (contrôle qualité).
 
 Résultat : `bathy_globale.xyz` / `.parquet`, un manifeste, un tableau de bord (`rapport.html`), une carte
-interactive des levés et des rapports HTML, dans un dossier d'export daté.
+interactive des levés et des rapports HTML, dans un dossier d'export daté. En option (case décochée par
+défaut) : `sondages_bruts.xyz` / `.parquet`, les sondages des levés retenus un par un, avant l'assemblage
+en grille (voir « Les étapes », point 2).
 
 ## Démarrage rapide
 
@@ -109,7 +111,9 @@ garonne-numerique/
         ├── guide_parametres.html          ← comprendre les paramètres (schémas, valeurs de ce fond)
         ├── carte_emprises.html            ← carte interactive des levés et des alertes
         ├── rapport_selection.html / rapport_assemblage.html
-        ├── bathy_globale.xyz / .parquet   ← le résultat
+        ├── bathy_globale.xyz / .parquet   ← le résultat (moyenne par carré)
+        ├── sondages_bruts.xyz / .parquet  ← (option, décochée par défaut) les sondages des levés
+        │                                    retenus, un point par mesure, avant l'assemblage en grille
         ├── selection.csv / frontieres.csv / recouvrements.csv
         └── parametres.json                ← réglages utilisés (pour refaire à l'identique)
 ```
@@ -156,6 +160,10 @@ confiance fondé sur la fréquence des levés, la densité des lignes et l'âge 
    dans le formulaire ; la parité avec l'ancien projet n'est garantie qu'à 5 m) ; dans chaque carré,
    seule la famille prioritaire est gardée (voir « Ordre de priorité » ci-dessous), Z = moyenne.
    Seuls les carrés contenant un sondage existent (**pas d'interpolation**).
+   Pour retrouver le semis exact plutôt que cette moyenne par carré, cocher **« Exporter aussi les
+   sondages bruts »** dans le formulaire : `sondages_bruts.xyz` / `.parquet` (un point par mesure,
+   colonnes `x, y, z, famille, zone_projet, date_mesure, origine`). N'affecte ni le calcul ni
+   l'identifiant de l'export : ce n'est qu'un fichier de plus (`assemblage.exporter_points`).
 3. **Masquage des levés secondaires** (option, décochée par défaut, refaite le 11/12/2026) : tout
    carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est retiré du résultat
    (généraux sous le chenal ou sous une souille, chenal sous une souille). L'emprise d'un levé est la
