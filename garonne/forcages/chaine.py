@@ -188,7 +188,8 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
             f"La simulation du parent ({simulation.libelle()}) ne couvre pas la période : départ {depart:%d/%m %H:%M}, "
             f"fin {fin:%d/%m %H:%M} UTC (temps du parent lu : {deform.t_parent.min():%d/%m %H:%M} à "
             f"{deform.t_parent.max():%d/%m %H:%M}). Déposer une simulation qui commence plus tôt.")
-    c = cond_mod.construire(simulation, deform, m.sections, m.noms, m.x, m.y, m.fond, m.axe_aval)
+    c = cond_mod.construire(simulation, deform, m.sections, m.noms, m.x, m.y, m.fond, m.axe_aval,
+                            nplan=int(m.export.manifeste.get("couches_verticales", 0)) or None)
     res = Resultat(m, simulation, rec, deform, c, debut_interet, fin, chauffe_h, z_parent, z_shom)
     res.controles = controler(res)
     return res

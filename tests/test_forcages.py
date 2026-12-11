@@ -160,7 +160,7 @@ def test_chaine_forcages(donnees, monkeypatch):
     assert abs((res.depart - niv.parent_recale.iloc[:20].idxmax()).total_seconds()) <= 600
     assert ctl.exportable(res.controles), ctl.texte(res.controles)
     c = res.conditions
-    assert c.Z.shape == c.U.shape and c.Z.shape[1] == 9 and c.Z.shape[2] == sum(len(s) for s in c.sections)
+    assert c.Z.shape == c.U.shape and c.Z.shape[1] == m.manifeste["couches_verticales"] and c.Z.shape[2] == sum(len(s) for s in c.sections)
     assert c.noms == ["amont", "aval"]
     # surface imposée = surface recalée au marégraphe (parent uniforme : même correction partout)
     assert np.allclose(c.Z[:, -1, :].mean(1), niv.parent_recale.to_numpy(), atol=0.02)
@@ -211,3 +211,18 @@ def test_cache_shom(donnees, monkeypatch):
     a = fch.observations_shom(SITE, JOUR, JOUR + pd.Timedelta(hours=3))
     b = fch.observations_shom(SITE, JOUR, JOUR + pd.Timedelta(hours=3))
     assert len(appels) == 1 and np.allclose(a.to_numpy(), b.to_numpy()) and b.index.tz is not None
+
+
+def test_replanifier():
+    plans9 = conditions.positions_plans(9)
+    assert plans9[0] == 0 and plans9[-1] == pytest.approx(1) and np.all(np.diff(plans9) > 0)
+    zb, zs = -10.0, 4.0
+    Z = (zb + plans9 * (zs - zb))[None, :, None].repeat(3, 0).repeat(2, 2)
+    U = 0.5 + 0.1 * Z                                    # profil linéaire en z : conservé exactement
+    Zn, Un, Vn = conditions.replanifier(Z, U, -U, 7)
+    assert Zn.shape == (3, 7, 2)
+    assert Zn[:, 0] == pytest.approx(zb) and Zn[:, -1] == pytest.approx(zs)
+    assert np.allclose(Zn, zb + conditions.positions_plans(7)[None, :, None] * (zs - zb))
+    assert np.allclose(Un, 0.5 + 0.1 * Zn) and np.allclose(Vn, -Un)
+    Z9, U9, _ = conditions.replanifier(Z, U, U, 9)
+    assert np.allclose(Z9, Z) and np.allclose(U9, U)

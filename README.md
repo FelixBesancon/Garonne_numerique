@@ -80,7 +80,7 @@ garonne-numerique/
 ├── 1_bathymetrie/   1_fond_a_date : le fond à une date (+ etudes/ : études ponctuelles)
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
 ├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM
-├── 4_modelisation/  à venir : modèle d'essai et dépôt Lisos (avec ou sans navire)
+├── 4_modelisation/  4_modelisation : essai sur le hub ou dépôt Lisos (navire : à venir)
 ├── 5_validation/    à venir : validation d'une simulation contre les marégraphes SHOM
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions

@@ -160,4 +160,23 @@ pleines et basses mers, l'écart restant au SHOM, les vitesses imposées, les d�
 **Pour aller plus loin** : méthode, recalage, et pourquoi Gironde XL est indispensable (et comment il
 s'alimente lui-même) dans [forcages.md](forcages.md).
 
+## Étape 4 : modélisation (`4_modelisation/4_modelisation.ipynb`)
+
+Assemble un maillage et des forçages faits pour lui en un modèle TELEMAC-3D.
+
+1. *Run → Run All Cells*.
+2. Dans le formulaire (section 4), choisir le **maillage**, les **forçages**, la **sortie** : **essai sur
+   le hub** (court, 9 h, ou complet) ou **dépôt Lisos** (toujours complet). Garder le frottement et le pas
+   de temps proposés.
+3. **« Préparer l'aperçu »** : contrôles et fichier de calcul. Rien n'est écrit.
+4. **« Exporter ce modèle »**, puis ouvrir le **📊 Rapport**.
+5. Pour un essai : **« Lancer l'essai »**, puis **« Suivre l'essai »** de temps en temps. Le calcul
+   continue si le notebook est fermé. Pour un dépôt Lisos : les commandes GitLab sont dans le rapport.
+
+**Ce que vérifient les contrôles** : les forçages viennent bien de ce maillage, le fichier de bord
+correspond aux sections, aux plans et à la durée, les mots-clés sont connus de TELEMAC. Le voyant d'un
+dépôt Lisos reste orange tant qu'un essai identique n'a pas été validé à l'étape 5.
+
+**Pour aller plus loin** : [modelisation.md](modelisation.md).
+
 Félix Besançon
