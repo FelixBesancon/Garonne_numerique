@@ -227,7 +227,7 @@ façon :
 | 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
 | 3 | `3_forcages/3_forcages.ipynb` | pour chaque période étudiée | la marée et les courants aux limites, recalés sur le SHOM |
 | 4 | `4_modelisation/4_modelisation.ipynb` | pour chaque modèle | un essai lancé sur le hub, puis un dépôt pour Lisos |
-| 5 | `5_validation/` | à venir | la comparaison de la simulation avec les marégraphes du SHOM |
+| 5 | `5_validation/5_validation.ipynb` | après chaque essai | la comparaison de l'essai avec les marégraphes du SHOM, et un verdict |
 
 Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit comment vérifier le résultat et
 quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
@@ -248,7 +248,7 @@ Tous les résultats sont rangés hors du projet, dans `~/data/garonne_numerique/
 ├── 2_maillage/       un dossier par maillage (zone, préréglage, identifiant)
 ├── 3_forcages/       un dossier par forçage (zone, date, identifiant)
 ├── 4_modelisation/   essais/ (essais sur le hub, avec calcul.log et les résultats) et lisos/ (dépôts)
-└── 5_validation/     (à venir)
+└── 5_validation/     un dossier par validation (rapport.html unique, verdict)
 ```
 
 Dans chaque dossier de résultat :

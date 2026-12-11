@@ -5,8 +5,8 @@
 Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
 
 > **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
-> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `0_socle`, `1_fond_a_date`, `2_maillage`, `3_forcages`, `4_modelisation`.
-> Les autres notebooks du parcours (`4.1_modelisation_navire`, `5_validation`) arrivent étape par étape.
+> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `0_socle`, `1_fond_a_date`, `2_maillage`, `3_forcages`, `4_modelisation`, `5_validation`.
+> Les autres notebooks du parcours (`4.1_modelisation_navire`, `outils/nettoyage`) arrivent étape par étape.
 > Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
 > [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
 >
@@ -81,7 +81,7 @@ garonne-numerique/
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
 ├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM
 ├── 4_modelisation/  4_modelisation : essai sur le hub ou dépôt Lisos (navire : à venir)
-├── 5_validation/    à venir : validation d'une simulation contre les marégraphes SHOM
+├── 5_validation/    5_validation : un essai comparé aux marégraphes SHOM (rapport HTML unique)
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)

@@ -1,0 +1,416 @@
+"""
+chaine.py : validation d'un essai TELEMAC (étape 5) contre les marégraphes du SHOM.
+
+    essai terminé (étape 4) : r2d_essai.slf
+        -> surface libre simulée aux marégraphes compris dans le domaine, convertie en m ZH
+        -> observations SHOM (m ZH, cache dans <données>/entrees/shom/) et, en option, Gironde XL brut
+        -> indicateurs sur la période d'intérêt (chauffe écartée) : biais, RMSE, corrélation, et pour
+           chaque pleine et basse mer, l'écart de cote et l'écart d'heure
+        -> verdict (favorable / à revoir / non évaluable) selon des seuils réglables
+        -> export : <données>/exports/5_validation/<zone>_AAAAMMJJ_<id>/rapport.html (page unique,
+           figures intégrées) et manifeste.json (verdict, empreinte du modèle, indicateurs)
+
+Un verdict favorable rend vert le voyant du dépôt Lisos de même empreinte (étape 4).
+
+Conventions : temps en UTC ; écart = modèle - SHOM (positif : modèle trop haut) ; avance = heure SHOM -
+heure modèle (positif : le modèle est en avance).
+"""
+from __future__ import annotations
+
+import base64
+import io
+from dataclasses import dataclass, field
+from datetime import datetime
+from html import escape
+from pathlib import Path
+
+import matplotlib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.tri import LinearTriInterpolator, Triangulation
+
+from garonne import controles as ctl
+from garonne import exports
+from garonne.controles import ATTENTION, BLOQUANT, OK, Controle
+from garonne.forcages import parent as parent_mod
+from garonne.forcages import recalage as rec_mod
+from garonne.references.maregraphes import MAREGRAPHES
+from garonne.telemac.selafin import Selafin
+
+SEUILS_DEFAUT = dict(rmse_m=0.15, ecart_niveau_m=0.20, ecart_heure_min=15.0)
+FAVORABLE, A_REVOIR, NON_EVALUABLE = "favorable", "à revoir", "non évaluable"
+VOYANTS_VERDICT = {FAVORABLE: "🟢", A_REVOIR: "🟠", NON_EVALUABLE: "⚪"}
+NOMS_SURFACE = ("FREE SURFACE", "SURFACE LIBRE")
+
+
+# ---------------------------------------------------------------- essais
+def fichier_resultat(essai: exports.Export) -> Path:
+    noms = essai.manifeste.get("resultats") or ["r2d_essai.slf"]
+    return essai.dossier / noms[0]
+
+
+def essais_termines() -> list[exports.Export]:
+    """Essais de l'étape 4 qui ont un fichier de résultats 2D (du plus récent au plus ancien)."""
+    return [e for e in exports.lister("essais") if fichier_resultat(e).exists()]
+
+
+def _forcages(essai: exports.Export) -> exports.Export | None:
+    return exports.trouver(essai.manifeste.get("entrees", {}).get("forcages", ""))
+
+
+# ---------------------------------------------------------------- séries
+class PointsMaillage:
+    """Interpolation linéaire d'un champ du maillage aux points demandés (NaN hors du maillage)."""
+
+    def __init__(self, s: Selafin, x, y):
+        n2 = s.npoin2
+        self.tri = Triangulation(s.x[:n2], s.y[:n2], s.triangles_2d())
+        self.x, self.y = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(y, float))
+        self.dedans = self.tri.get_trifinder()(self.x, self.y) >= 0
+        self.n2 = n2
+
+    def __call__(self, champ: np.ndarray) -> np.ndarray:
+        return np.asarray(LinearTriInterpolator(self.tri, champ[:self.n2])(self.x, self.y).filled(np.nan))
+
+
+def maregraphes_dans(s: Selafin) -> list[str]:
+    noms = list(MAREGRAPHES)
+    p = PointsMaillage(s, [MAREGRAPHES[n]["xy"][0] for n in noms], [MAREGRAPHES[n]["xy"][1] for n in noms])
+    return [n for n, d in zip(noms, p.dedans) if d]
+
+
+def series_modele(s: Selafin, sites: list[str], debut: pd.Timestamp) -> pd.DataFrame:
+    """Surface libre simulée aux marégraphes, en m ZH, une colonne par site."""
+    if not sites:
+        return pd.DataFrame()
+    nom = next(v for v in s.variables if v.upper() in NOMS_SURFACE)
+    p = PointsMaillage(s, [MAREGRAPHES[n]["xy"][0] for n in sites], [MAREGRAPHES[n]["xy"][1] for n in sites])
+    valeurs = np.array([p(s.lire(nom, k)) for k in range(len(s.temps))])
+    index = pd.DatetimeIndex([debut + pd.Timedelta(seconds=float(t)) for t in s.temps])
+    df = pd.DataFrame(valeurs, index=index, columns=sites)
+    for n in sites:
+        df[n] += MAREGRAPHES[n]["dzhref"]          # IGN69 -> ZH
+    return df
+
+
+def _sur(serie: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
+    """Série ramenée aux instants voulus (interpolation linéaire, rien en dehors de ses bornes)."""
+    s = serie.dropna()
+    if len(s) < 2:
+        return pd.Series(np.nan, index=index)
+    x = (s.index - s.index[0]).total_seconds().to_numpy()
+    xi = (index - s.index[0]).total_seconds().to_numpy()
+    v = np.interp(xi, x, s.to_numpy(), left=np.nan, right=np.nan)
+    return pd.Series(v, index=index)
+
+
+def _minute(serie: pd.Series) -> pd.Series:
+    s = serie.dropna()
+    return rec_mod.lisser_minute(s) if len(s) >= 4 else s
+
+
+# ---------------------------------------------------------------- indicateurs
+@dataclass
+class Site:
+    nom: str
+    niveaux: pd.DataFrame                 # colonnes modele, shom, parent (m ZH), pas du modèle
+    extrema: pd.DataFrame                 # modèle / SHOM appariés sur la période d'intérêt
+    indicateurs: dict
+    indicateurs_parent: dict | None
+    verdict: str
+    raisons: list = field(default_factory=list)
+
+
+def indicateurs(modele: pd.Series, obs: pd.Series) -> dict:
+    ok = modele.notna() & obs.notna()
+    if ok.sum() < 3:
+        return dict(n=int(ok.sum()), biais_m=np.nan, rmse_m=np.nan, correlation=np.nan, ecart_max_m=np.nan)
+    d = modele[ok] - obs[ok]
+    return dict(n=int(ok.sum()), biais_m=float(d.mean()), rmse_m=float(np.sqrt((d ** 2).mean())),
+                correlation=float(np.corrcoef(modele[ok], obs[ok])[0, 1]), ecart_max_m=float(d.abs().max()))
+
+
+def extrema_apparies(modele: pd.Series, obs: pd.Series, debut, fin) -> pd.DataFrame:
+    em = rec_mod.extrema(_minute(modele))
+    eo = rec_mod.extrema(obs.dropna())
+    em = em[(em.heure >= debut) & (em.heure <= fin)]
+    eo = eo[(eo.heure >= debut - pd.Timedelta(hours=3)) & (eo.heure <= fin + pd.Timedelta(hours=3))]
+    paires = rec_mod.apparier(em, eo, tolerance_h=3.0)
+    return paires.rename(columns={"heure_parent": "heure_modele", "niveau_parent": "niveau_modele"})
+
+
+def juger(ind: dict, ext: pd.DataFrame, seuils: dict) -> tuple[str, list[str]]:
+    if not np.isfinite(ind.get("rmse_m", np.nan)):
+        return NON_EVALUABLE, ["pas assez d'observations SHOM sur la période"]
+    raisons = []
+    if ind["rmse_m"] > seuils["rmse_m"]:
+        raisons.append(f"RMSE {ind['rmse_m']:.2f} m > {seuils['rmse_m']:.2f} m")
+    types = set(ext.type) if len(ext) else set()
+    if not {"PM", "BM"} <= types:
+        raisons.append("pas de pleine et de basse mer appariées sur la période")
+    else:
+        pire_z = ext.ecart_niveau_m.abs().max()
+        pire_t = ext.avance_min.abs().max()
+        if pire_z > seuils["ecart_niveau_m"]:
+            raisons.append(f"écart de cote jusqu'à {pire_z:.2f} m > {seuils['ecart_niveau_m']:.2f} m")
+        if pire_t > seuils["ecart_heure_min"]:
+            raisons.append(f"écart d'heure jusqu'à {pire_t:.0f} min > {seuils['ecart_heure_min']:.0f} min")
+    return (A_REVOIR if raisons else FAVORABLE), raisons
+
+
+# ---------------------------------------------------------------- calcul
+@dataclass
+class Resultat:
+    essai: exports.Export
+    forcages: exports.Export | None
+    seuils: dict
+    debut: pd.Timestamp                   # début de la période d'intérêt
+    fin: pd.Timestamp
+    depart: pd.Timestamp
+    sites: list = field(default_factory=list)
+    hors_domaine: list = field(default_factory=list)
+    avec_parent: bool = True
+    controles: list = field(default_factory=list)
+    dossier: Path | None = None
+
+    @property
+    def exporte(self) -> bool:
+        return self.dossier is not None
+
+    @property
+    def rapport(self) -> Path | None:
+        return self.dossier / exports.RAPPORT if self.dossier else None
+
+    @property
+    def verdict(self) -> str:
+        evalues = [s.verdict for s in self.sites if s.verdict != NON_EVALUABLE]
+        if not evalues:
+            return NON_EVALUABLE
+        return FAVORABLE if all(v == FAVORABLE for v in evalues) else A_REVOIR
+
+
+def _observations_par_defaut(site, debut, fin):
+    from garonne.forcages.chaine import observations_shom
+    return observations_shom(site, debut, fin)
+
+
+def calculer(essai: exports.Export, seuils: dict | None = None, avec_parent: bool = True,
+             observations=_observations_par_defaut) -> Resultat:
+    """Compare l'essai aux marégraphes du SHOM. Rien n'est écrit.
+
+    observations(site, debut, fin) -> série en m ZH (UTC) ; par défaut le SHOM, avec cache.
+    """
+    seuils = {**SEUILS_DEFAUT, **(seuils or {})}
+    s = Selafin.ouvrir(fichier_resultat(essai))
+    m_essai = essai.manifeste
+    forcages = _forcages(essai)
+    depart_cas = pd.Timestamp(m_essai.get("reglages", {}).get("depart_utc"))
+    depart = pd.Timestamp(s.date_origine) if s.date_origine else depart_cas
+    depart = depart.tz_localize("UTC") if depart.tzinfo is None else depart.tz_convert("UTC")
+    fin_sim = depart + pd.Timedelta(seconds=float(s.temps[-1]))
+    if forcages is not None:
+        debut = pd.Timestamp(forcages.manifeste["debut_interet_utc"])
+        fin = min(fin_sim, pd.Timestamp(forcages.manifeste["fin_utc"]))
+    else:
+        debut, fin = depart + pd.Timedelta(hours=1), fin_sim
+    res = Resultat(essai, forcages, seuils, debut, fin, depart, avec_parent=avec_parent)
+
+    dedans = maregraphes_dans(s)
+    res.hors_domaine = [n for n in MAREGRAPHES if n not in dedans]
+    modele = series_modele(s, dedans, depart)
+    fichier_parent = None
+    if avec_parent and forcages is not None:
+        nom = forcages.manifeste.get("reglages", {}).get("simulation_parent", {}).get("fichier_2d")
+        if nom and (parent_mod.dossier_entrees() / nom).exists():
+            fichier_parent = parent_mod.dossier_entrees() / nom
+            debut_parent = pd.Timestamp(forcages.manifeste["reglages"]["simulation_parent"]["debut"])
+    for n in dedans:
+        try:
+            obs = observations(n, depart - pd.Timedelta(hours=1), fin_sim + pd.Timedelta(hours=1))
+        except Exception:
+            obs = pd.Series(dtype=float)
+        obs = obs if obs is not None else pd.Series(dtype=float)
+        if len(obs):
+            obs.index = pd.DatetimeIndex(obs.index)
+            obs.index = obs.index.tz_localize("UTC") if obs.index.tz is None else obs.index.tz_convert("UTC")
+        niveaux = pd.DataFrame({"modele": modele[n]})
+        niveaux["shom"] = _sur(obs, niveaux.index) if len(obs) else np.nan
+        ind_parent = None
+        if fichier_parent is not None:
+            xy = MAREGRAPHES[n]["xy"]
+            brut = parent_mod.serie_surface(str(fichier_parent), debut_parent, xy[0], xy[1]) + MAREGRAPHES[n]["dzhref"]
+            niveaux["parent"] = _sur(_minute(brut), niveaux.index)
+        periode = (niveaux.index >= debut) & (niveaux.index <= fin)
+        ind = indicateurs(niveaux.modele[periode], niveaux.shom[periode])
+        if "parent" in niveaux:
+            ind_parent = indicateurs(niveaux.parent[periode], niveaux.shom[periode])
+        ext = extrema_apparies(niveaux.modele, obs, debut, fin) if len(obs) else pd.DataFrame(
+            columns=["type", "heure_modele", "heure_SHOM", "niveau_modele", "niveau_SHOM", "avance_min", "ecart_niveau_m"])
+        verdict, raisons = juger(ind, ext, seuils)
+        res.sites.append(Site(n, niveaux, ext, ind, ind_parent, verdict, raisons))
+    res.controles = controler(res, s)
+    return res
+
+
+def controler(res: Resultat, s: Selafin) -> list[Controle]:
+    liste = []
+    from garonne.modelisation import chaine as mod
+    etat = (f"calcul {mod.suivi(res.essai.dossier)['etat']}" if (res.essai.dossier / "calcul.log").exists()
+            else "pas de calcul.log")
+    duree = float(s.temps[-1]) / 3600
+    prevue = float(res.essai.manifeste.get("reglages", {}).get("duree_h", duree))
+    complet = duree >= prevue - 0.2
+    liste.append(Controle("Résultats de l'essai", OK if complet else ATTENTION,
+                          f"{fichier_resultat(res.essai).name} : {len(s.temps)} sorties, {duree:.1f} h sur {prevue:g} h prévues"
+                          + ("" if complet else " (calcul interrompu ou en cours)") + f" ; {etat}"))
+    if res.forcages is None:
+        liste.append(Controle("Forçages de l'essai", ATTENTION,
+                              "export des forçages introuvable : période d'intérêt = tout le calcul sauf la première heure"))
+    ecart_depart = abs((res.depart - pd.Timestamp(res.essai.manifeste.get("reglages", {}).get("depart_utc", res.depart)))
+                       .total_seconds()) / 60
+    liste.append(Controle("Date des résultats", OK if ecart_depart < 1 else ATTENTION,
+                          f"départ {res.depart:%d/%m/%Y %H:%M} UTC" + ("" if ecart_depart < 1 else
+                                                                         f", {ecart_depart:.0f} min d'écart avec le fichier de calcul")))
+    liste.append(Controle("Marégraphes dans le domaine", OK if res.sites else BLOQUANT,
+                          ", ".join(x.nom for x in res.sites) if res.sites else
+                          "aucun marégraphe SHOM dans le domaine : pas de validation possible ici"))
+    evaluables = [x for x in res.sites if x.verdict != NON_EVALUABLE]
+    if res.sites:
+        liste.append(Controle("Observations SHOM", OK if len(evaluables) == len(res.sites) else ATTENTION,
+                              f"{len(evaluables)} marégraphe(s) sur {len(res.sites)} avec des observations sur "
+                              f"{res.debut:%d/%m %H:%M} - {res.fin:%d/%m %H:%M} UTC"))
+    if res.avec_parent and res.sites and not any("parent" in x.niveaux for x in res.sites):
+        liste.append(Controle("Gironde XL brut", ATTENTION, "simulation de Gironde XL introuvable : comparaison omise"))
+    return liste
+
+
+# ---------------------------------------------------------------- figures et rapport
+def figure_site(res: Resultat, site: Site):
+    n = site.niveaux
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(12, 6.5), sharex=True, gridspec_kw={"height_ratios": [3, 1.3]})
+    if "parent" in n:
+        ax.plot(n.index, n.parent, color="#999", lw=1, label="Gironde XL brut")
+    ax.plot(n.index, n.shom, color="k", lw=1.2, ls="--", label="SHOM observé")
+    ax.plot(n.index, n.modele, color="#1f6fb2", lw=2, label="Garonne numérique (essai)")
+    for a in (ax, ax2):
+        a.axvspan(n.index[0], res.debut, color="#f6d7a7", alpha=.5)
+        a.grid(alpha=.3)
+    if len(site.extrema):
+        ax.scatter(site.extrema.heure_SHOM, site.extrema.niveau_SHOM, color="k", s=14, zorder=3)
+        ax.scatter(site.extrema.heure_modele, site.extrema.niveau_modele, color="#1f6fb2", s=14, zorder=3)
+    ax.set_ylabel("niveau (m ZH)")
+    ax.set_title(f"{site.nom} : niveaux (zone orangée : chauffe, écartée)")
+    ax.legend(fontsize=8, loc="upper right")
+    ax2.plot(n.index, n.modele - n.shom, color="#1f6fb2", lw=1.5, label="essai - SHOM")
+    if "parent" in n:
+        ax2.plot(n.index, n.parent - n.shom, color="#999", lw=1, label="Gironde XL - SHOM")
+    ax2.axhline(0, color="k", lw=.8)
+    for signe in (1, -1):
+        ax2.axhline(signe * res.seuils["ecart_niveau_m"], color="#c0392b", lw=.8, ls=":")
+    ecart = (n.modele - n.shom).abs().max()
+    limite = max(3 * res.seuils["ecart_niveau_m"], 1.5 * ecart if np.isfinite(ecart) else 0, 0.3)
+    ax2.set_ylim(-limite, limite)                  # l'écart de Gironde XL, souvent bien plus grand, est coupé
+    ax2.set_ylabel("écart (m)")
+    ax2.legend(fontsize=8, loc="upper right")
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return fig
+
+
+def _png(fig) -> str:
+    tampon = io.BytesIO()
+    fig.savefig(tampon, format="png", dpi=110)
+    plt.close(fig)
+    return "data:image/png;base64," + base64.b64encode(tampon.getvalue()).decode()
+
+
+def _f(v, fmt):
+    return "-" if v is None or (isinstance(v, float) and not np.isfinite(v)) else format(v, fmt)
+
+
+def tableau_sites(res: Resultat) -> pd.DataFrame:
+    lignes = []
+    for x in res.sites:
+        i, p = x.indicateurs, x.indicateurs_parent or {}
+        ext = x.extrema
+        lignes.append({"": VOYANTS_VERDICT[x.verdict], "marégraphe": x.nom, "verdict": x.verdict,
+                       "biais (m)": _f(i["biais_m"], "+.2f"), "RMSE (m)": _f(i["rmse_m"], ".2f"),
+                       "corrélation": _f(i["correlation"], ".3f"),
+                       "PM / BM": f"{(ext.type == 'PM').sum()} / {(ext.type == 'BM').sum()}" if len(ext) else "0 / 0",
+                       "pire écart de cote (m)": _f(float(ext.ecart_niveau_m.abs().max()) if len(ext) else None, ".2f"),
+                       "pire écart d'heure (min)": _f(float(ext.avance_min.abs().max()) if len(ext) else None, ".0f"),
+                       "RMSE Gironde XL (m)": _f(p.get("rmse_m"), ".2f")})
+    return pd.DataFrame(lignes)
+
+
+def _tableau_extrema(site: Site) -> str:
+    if not len(site.extrema):
+        return "<p>Aucune pleine ou basse mer appariée.</p>"
+    e = site.extrema
+    lignes = "".join(
+        f"<tr><td>{r.type}</td><td>{pd.Timestamp(r.heure_SHOM):%d/%m %H:%M}</td><td>{pd.Timestamp(r.heure_modele):%d/%m %H:%M}</td>"
+        f"<td class='num'>{r.avance_min:+.0f}</td><td class='num'>{r.niveau_SHOM:.2f}</td><td class='num'>{r.niveau_modele:.2f}</td>"
+        f"<td class='num'>{r.ecart_niveau_m:+.2f}</td></tr>" for r in e.itertuples())
+    return ("<table><thead><tr><th>Type</th><th>Heure SHOM</th><th>Heure essai</th><th>Avance de l'essai (min)</th>"
+            "<th>Cote SHOM (m ZH)</th><th>Cote essai (m ZH)</th><th>Écart (m)</th></tr></thead><tbody>"
+            + lignes + "</tbody></table>")
+
+
+def rapport_html(res: Resultat) -> str:
+    from garonne.fond.rapports import _STYLE
+    zone = res.essai.manifeste.get("description", res.essai.dossier.name)
+    s = res.seuils
+    tableau = tableau_sites(res)
+    sections = ""
+    for x in res.sites:
+        raisons = ("<p>" + " ; ".join(escape(r) for r in x.raisons) + "</p>") if x.raisons else ""
+        sections += (f"<h2>{VOYANTS_VERDICT[x.verdict]} {escape(x.nom)} : {escape(x.verdict)}</h2>{raisons}"
+                     f"<img style='max-width:100%' src='{_png(figure_site(res, x))}'>"
+                     f"<h3>Pleines et basses mers</h3>{_tableau_extrema(x)}")
+    hors = ", ".join(res.hors_domaine) or "aucun"
+    return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Validation</title><style>{_STYLE}</style></head>
+<body><h1>Validation : {escape(zone)}</h1>
+<p style="font-size:1.3em"><b>Verdict : {VOYANTS_VERDICT[res.verdict]} {escape(res.verdict)}</b></p>
+<p>Essai <code>{escape(res.essai.dossier.name)}</code> (empreinte du modèle
+<code>{escape(str(res.essai.manifeste.get('empreinte_modele', '')))}</code>), départ {res.depart:%d/%m/%Y %H:%M} UTC.
+Période comparée : {res.debut:%d/%m/%Y %H:%M} à {res.fin:%d/%m/%Y %H:%M} UTC (chauffe écartée).
+Niveaux en m au-dessus du zéro hydrographique local de chaque marégraphe.</p>
+<p>Seuils d'un verdict favorable : RMSE sous {s['rmse_m']:.2f} m, et à chaque pleine et basse mer un écart de cote
+sous {s['ecart_niveau_m']:.2f} m et un écart d'heure sous {s['ecart_heure_min']:.0f} min. Un verdict favorable rend
+vert le voyant du dépôt Lisos fait avec le même modèle (même empreinte).</p>
+{tableau.to_html(index=False, escape=False, classes='tableau') if len(tableau) else ''}
+<p>Marégraphes hors du domaine : {escape(hors)}.</p>
+<h2>Contrôles {ctl.VOYANTS[ctl.bilan(res.controles)]}</h2>{ctl.tableau_html(res.controles)}
+{sections}
+<h2>Conventions</h2><p>Écart = essai - SHOM (positif : l'essai est trop haut). Avance = heure SHOM - heure de l'essai
+(positif : l'essai est en avance). Les pleines et basses mers sont repérées sur les séries au pas de la minute,
+puis appariées à 3 h près.</p>
+<footer>Garonne numérique, étape 5 (validation), générée le {datetime.now():%d/%m/%Y %H:%M}. Félix Besançon</footer>
+</body></html>"""
+
+
+# ---------------------------------------------------------------- export
+def exporter(res: Resultat, forcer: bool = False) -> Resultat:
+    if not ctl.exportable(res.controles) and not forcer:
+        raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
+    m = res.essai.manifeste
+    nom = m.get("nom", "essai")
+    export = exports.creer("validations", nom, entrees={"essai": res.essai.id},
+                           reglages={"seuils": res.seuils, "avec_parent": res.avec_parent})
+    export.manifeste.update(
+        description=f"Validation : {m.get('description', res.essai.dossier.name)}",
+        verdict=res.verdict, empreinte_modele=m.get("empreinte_modele"),
+        periode_utc=[res.debut.isoformat(), res.fin.isoformat()],
+        sites={x.nom: dict(verdict=x.verdict, raisons=x.raisons, **{k: (None if not np.isfinite(v) else round(v, 4))
+                                                                     for k, v in x.indicateurs.items() if k != "n"},
+                           points=x.indicateurs["n"], pleines_mers=int((x.extrema.type == "PM").sum()) if len(x.extrema) else 0,
+                           basses_mers=int((x.extrema.type == "BM").sum()) if len(x.extrema) else 0)
+               for x in res.sites},
+        fichiers={"rapport": exports.RAPPORT},
+        controles=[c.en_dict() for c in res.controles], bilan_controles=ctl.bilan(res.controles))
+    export.ecrire_manifeste()
+    export.rapport.write_text(rapport_html(res), encoding="utf-8")
+    res.dossier = export.dossier
+    print(f"Export : {export.dossier}")
+    return res
