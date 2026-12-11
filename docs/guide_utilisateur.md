@@ -7,11 +7,11 @@ notebook du parcours. Il grandit avec le projet : une section par étape, ajout�
 
 ### Récupérer le dépôt
 
-Dans un terminal du JupyterHub :
+Le dépôt est rangé dans `~/scripts-jupyter/garonne-numerique/` sur le JupyterHub. Dans un terminal :
 
 ```bash
-cd ~
-git clone https://github.com/FelixBesancon/Garonne_num-rique.git garonne-numerique
+cd ~/scripts-jupyter
+git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
 cd garonne-numerique
 pip install --user -r requirements.txt
 ```
@@ -19,7 +19,7 @@ pip install --user -r requirements.txt
 Pour récupérer une nouvelle version, après fusion d'une branche sur GitHub :
 
 ```bash
-cd ~/garonne-numerique
+cd ~/scripts-jupyter/garonne-numerique
 git pull
 ```
 
@@ -40,6 +40,7 @@ Puis l'ouvrir et l'adapter. Les valeurs par défaut conviennent sur le compte de
 | `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
 | `GARONNE_GIROS_BRUT` | fichiers bruts téléchargés de Giros | `~/data/giros_brut` |
 | `GARONNE_CLE_VIGIE` | clé d'accès au bucket Vigie | `~/.secrets/vigie-jupyter-storage.json` |
+| `GARONNE_GEOMETRIE_PARENT` | géométrie de Gironde XL (`girxl_GC_MOR1808tm_93V5.slf`, dépôt Gironde XL 3D) | `~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf` |
 | `GARONNE_JETON_GITLAB` | jeton GitLab (étape 4) | vide |
 | `GARONNE_TELEMAC` | installation de TELEMAC | `/usr/local/gpmb/telemac_mascaret` |
 
@@ -105,5 +106,30 @@ réglage de masquage. Elle ne produit pas de fond et ne valide pas un modèle.
 Après un nouveau téléchargement des fichiers de Giros : `preparation/construction_socle.ipynb`.
 Le socle est entièrement reconstruit. Les choix manuels (zone, date, exclusion d'un fichier) se font
 dans `preparation/corrections_giros.csv`, jamais dans le socle.
+
+## Étape 2 : maillage (`notebooks/2_maillage.ipynb`)
+
+Construit le maillage TELEMAC d'une zone (un ou plusieurs postes, un tronçon de chenal) à partir d'un
+fond exporté à l'étape 1. Il faut avoir renseigné `GARONNE_GEOMETRIE_PARENT` dans le `.env` : c'est
+le fichier `girxl_GC_MOR1808tm_93V5.slf` du dépôt Gironde XL 3D, qui donne les rives.
+
+1. *Run → Run All Cells*.
+2. Dans le formulaire (section 4), choisir le **fond** et la **zone** : une zone de la bibliothèque
+   (par exemple « Ambès, postes 501 à 512 ») ou une zone personnalisée (centre en Lambert-93, cap du
+   fleuve vers l'aval, étendue de la zone d'intérêt, marge jusqu'aux sections ouvertes).
+3. Cliquer sur **« Afficher le domaine »** : la carte montre le domaine, les deux sections ouvertes
+   (rouge : amont, bleu : aval) et les levés du fond. L'estimation du nombre de nœuds et de la durée
+   d'un calcul de 48 h s'affiche, et suit en direct les curseurs de finesse.
+4. Choisir un **préréglage** (Standard = réglages du modèle Ambès v3.1) ou ajuster les curseurs.
+5. Cliquer sur **« Mailler (aperçu) »** : le maillage, le fond aux nœuds, sa fiabilité et les contrôles
+   s'affichent. Rien n'est encore écrit.
+6. Si les contrôles conviennent, **« Exporter ce maillage »**, puis ouvrir le **📊 Rapport**.
+
+**Ce que vérifient les contrôles** : nombre de nœuds et durée de calcul, qualité des triangles, taille
+des mailles, sections bien en travers du fleuve, deux frontières liquides (amont et aval), part du fond
+qui vient du modèle parent plutôt que des sondages, nœuds découverts à basse mer.
+
+**Pour aller plus loin** : méthode, réglages par défaut et limites dans [maillage.md](maillage.md).
+Le fichier `controle_fond.slf` de l'export s'ouvre dans QGIS ou BlueKenue pour voir où le fond est fiable.
 
 Félix Besançon

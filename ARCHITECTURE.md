@@ -133,6 +133,7 @@ garonne-numerique/
 │   ├── guide_utilisateur.md     guide pas à pas, pour la capitainerie et le bureau d'études
 │   ├── conventions.md           références verticales, unités, repères, heures
 │   ├── fond_a_date.md           étape 1 : méthode, limites, corrections (ex-README de NOUVEAU_bathymetrie)
+│   ├── maillage.md              étape 2 : domaine, finesse, triangulation, fond aux nœuds, contrôles
 │   └── historique.md            versions du modèle Ambès, décisions prises
 ├── notebooks/
 │   ├── 0_nettoyage.ipynb
@@ -150,12 +151,12 @@ garonne-numerique/
 │   ├── controles.py             contrôles avant export : voyants vert, orange, rouge (commun)
 │   ├── references/              références verticales, marégraphes, zones, repères
 │   ├── fond/                    reprise du package bathymetrie de NOUVEAU_bathymetrie
-│   ├── maillage/                domaine, sections, tailles, triangulation, contrôles, coût
+│   ├── maillage/                domaines, tailles et coût, triangulation, fond aux nœuds, contrôles, rapport
 │   ├── forcages/                modèle parent, recalage SHOM, météo, navire
 │   ├── telemac/                 lecture et écriture Sélafin, conditions aux limites, gabarits
 │   ├── validation/              comparaison SHOM, rapport HTML
 │   └── rapports/                pièces communes des rapports HTML
-├── referentiels/                zones, marégraphes, zéros hydrographiques, bibliothèque de domaines
+├── referentiels/                zones des levés, bibliothèque de domaines (domaines.json), marégraphes
 ├── gabarits/                    fichier de calcul TELEMAC, lisos.json, .lisos.toml, README de dépôt
 ├── preparation/                 construction du socle (deux corrections, dossiers lus dans le .env)
 ├── outils/                      scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)

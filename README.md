@@ -5,7 +5,7 @@
 Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
 
 > **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
-> contrôles, références verticales, fichiers TELEMAC). **Étape 1 disponible** : `1_fond_a_date`.
+> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `1_fond_a_date`, `2_maillage`.
 > Les autres notebooks du parcours arrivent étape par étape.
 > Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
 > [docs/guide_utilisateur.md](docs/guide_utilisateur.md).

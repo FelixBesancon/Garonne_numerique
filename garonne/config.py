@@ -12,6 +12,7 @@ Variables reconnues (toutes facultatives) :
 | GARONNE_SOCLE | socle des levés Giros (étape 1, lecture seule) | ~/data/socle |
 | GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
 | GARONNE_GIROS_BRUT | fichiers bruts de Giros (preparation/construction_socle) | ~/data/giros_brut |
+| GARONNE_GEOMETRIE_PARENT | géométrie du modèle parent Gironde XL (étape 2) | ~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf |
 | GARONNE_JETON_GITLAB | jeton GitLab (scopes read_api, read_repository) | aucun |
 | GARONNE_TELEMAC | dossier d'installation de TELEMAC (HOMETEL) | /usr/local/gpmb/telemac_mascaret |
 """

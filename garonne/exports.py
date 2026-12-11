@@ -144,7 +144,9 @@ def lister(etape: str) -> list[Export]:
     if not racine.exists():
         return []
     exports = [ouvrir(d) for d in racine.iterdir() if (d / MANIFESTE).exists()]
-    return sorted(exports, key=lambda e: e.manifeste.get("cree_le", ""), reverse=True)
+    # à la seconde près, deux exports peuvent avoir la même date : la date du fichier départage
+    return sorted(exports, key=lambda e: (e.manifeste.get("cree_le", ""), (e.dossier / MANIFESTE).stat().st_mtime_ns),
+                  reverse=True)
 
 
 def trouver(identifiant_export: str) -> Export | None:
