@@ -11,10 +11,9 @@ par étape, ajoutée quand l'étape est prête.
 
 ### Récupérer le dépôt
 
-Le dépôt est rangé dans `~/scripts-jupyter/garonne-numerique/` sur le JupyterHub. Dans un terminal :
+Dans un terminal, depuis le dossier où l'on range ses projets :
 
 ```bash
-cd ~/scripts-jupyter
 git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
 cd garonne-numerique
 pip install --user -r requirements.txt
@@ -22,8 +21,9 @@ pip install --user -r requirements.txt
 
 Pour récupérer une nouvelle version, après fusion d'une branche sur GitHub :
 
+Depuis le dossier du projet :
+
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 git pull
 ```
 
@@ -35,16 +35,14 @@ Le fichier `.env` dit où sont les données et les clés sur votre compte. Il n'
 cp .env.exemple .env
 ```
 
-Puis l'ouvrir et l'adapter. Les valeurs par défaut conviennent sur le compte de Félix :
+Puis l'ouvrir et l'adapter. En général, rien à changer :
 
 | Variable | Rôle | Par défaut |
 |---|---|---|
-| `GARONNE_DONNEES` | où ranger les exports | `~/data/garonne` |
-| `GARONNE_SOCLE` | socle des levés Giros (lecture seule) | `~/data/socle` |
-| `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
-| `GARONNE_GIROS_BRUT` | fichiers bruts téléchargés de Giros | `~/data/giros_brut` |
+| `GARONNE_DONNEES` | le dossier des données du projet (`entrees/` et `exports/`) | `~/data/garonne_numerique` |
 | `GARONNE_CLE_VIGIE` | clé d'accès au bucket Vigie | `~/.secrets/vigie-jupyter-storage.json` |
-| `GARONNE_GEOMETRIE_PARENT` | géométrie de Gironde XL (`girxl_GC_MOR1808tm_93V5.slf`, dépôt Gironde XL 3D) | `~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf` |
+| `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
+| `GARONNE_GIROS_BRUT`, `GARONNE_SOCLE`, `GARONNE_GEOMETRIE_PARENT` | facultatifs : mettre ces dossiers ailleurs que dans `GARONNE_DONNEES` | dans `entrees/` et `exports/` |
 | `GARONNE_JETON_GITLAB` | jeton GitLab (étape 4) | vide |
 | `GARONNE_TELEMAC` | installation de TELEMAC | `/usr/local/gpmb/telemac_mascaret` |
 
@@ -75,7 +73,7 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 - Chaque export est un dossier qui contient ses données, un `manifeste.json` (d'où il vient, avec
   quels réglages, quels contrôles) et un `rapport.html` (lisible dans n'importe quel navigateur).
   Le notebook affiche un lien vers ce rapport.
-- Les exports sont rangés par étape sous `~/data/garonne/`. Le notebook `outils/nettoyage` (à venir) permet
+- Les exports sont rangés par étape sous `~/data/garonne_numerique/exports/`. Le notebook `outils/nettoyage` (à venir) permet
   de faire de la place.
 
 ## Étape 1 : fond à date (`1_bathymetrie/1_fond_a_date.ipynb`)
@@ -138,5 +136,28 @@ qui vient du modèle parent plutôt que des sondages, nœuds découverts à bass
 
 **Pour aller plus loin** : méthode, réglages par défaut et limites dans [maillage.md](maillage.md).
 Le fichier `controle_fond.slf` de l'export s'ouvre dans QGIS ou BlueKenue pour voir où le fond est fiable.
+
+## Étape 3 : forçages (`3_forcages/3_forcages.ipynb`)
+
+Prépare la cote et les courants à imposer aux deux sections ouvertes du maillage pendant la période
+étudiée, à partir de Gironde XL recalé sur le marégraphe du SHOM le plus proche. Il faut avoir déposé
+une **simulation de Gironde XL qui couvre la période** (fichiers 2D et 3D) dans
+`~/data/garonne_numerique/entrees/gironde_xl/simulations/` : voir `DEMARRAGE.md`, étape 7.
+
+1. *Run → Run All Cells* : la préparation liste les simulations déposées et la période fiable de chacune.
+2. Dans le formulaire (section 4), choisir le **maillage**, la **simulation**, le **début** de la période
+   d'intérêt (jour et heure, en UTC) et sa **durée**.
+3. Garder le recalage par défaut (pleines et basses mers séparées, au marégraphe le plus proche). Pour une
+   période sans observation SHOM (prévision), cocher **« Saisir les écarts »** : au Marquis, les valeurs
+   du 09/09/2026 sont proposées.
+4. Cliquer sur **« Calculer l'aperçu »** : contrôles, niveaux au marégraphe (Gironde XL brut, recalé,
+   SHOM) et débits aux sections s'affichent. Rien n'est écrit.
+5. Si les contrôles conviennent, **« Exporter ces forçages »**, puis ouvrir le **📊 Rapport**.
+
+**Ce que vérifient les contrôles** : la simulation couvre la période, le recalage a trouvé assez de
+pleines et basses mers, l'écart restant au SHOM, les vitesses imposées, les débits aux sections.
+
+**Pour aller plus loin** : méthode, recalage, et pourquoi Gironde XL est indispensable (et comment il
+s'alimente lui-même) dans [forcages.md](forcages.md).
 
 Félix Besançon

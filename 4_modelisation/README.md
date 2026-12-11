@@ -4,6 +4,6 @@
   TELEMAC-3D, soit pour un **essai sur le hub**, soit en **dépôt à pousser sur GitLab** pour Lisos.
 - `4.1_modelisation_navire.ipynb` : la même chose, avec la présence d'un navire à quai.
 
-Exports : `~/data/garonne/4_modelisation/essais/` et `~/data/garonne/4_modelisation/lisos/`.
+Exports : `~/data/garonne_numerique/exports/4_modelisation/essais/` et `~/data/garonne_numerique/exports/4_modelisation/lisos/`.
 
 Félix Besançon

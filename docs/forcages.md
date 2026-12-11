@@ -1,0 +1,161 @@
+# Étape 3 : forçages
+
+Documentation de l'étape 3 du parcours Garonne numérique (`3_forcages/3_forcages.ipynb`, code dans
+`garonne/forcages/`).
+
+## À quoi ça sert
+
+Un maillage (étape 2) ne couvre qu'un morceau du fleuve, fermé par deux **sections ouvertes**, l'une en
+amont, l'autre en aval. Pour simuler une période, il faut dire au modèle, à chaque instant et sur ces
+deux sections, **la cote de l'eau et les courants sur toute la hauteur**. C'est ce que prépare cette
+étape, sous la forme du fichier binaire de bord de TELEMAC-3D (`bord.slf`).
+
+## Pourquoi il faut une simulation de Gironde XL sur la période
+
+Les valeurs aux sections viennent du modèle **Gironde XL 3D**, qui couvre tout l'estuaire.
+
+- Le **SHOM** ne suffit pas seul : ses marégraphes donnent un **niveau**, en quelques points, et
+  **aucun courant**. Imposer seulement des niveaux aux deux bords rend le modèle instable (constaté avec
+  la version 1 du modèle Ambès : vitesses jusqu'à 50 m/s à la première basse mer).
+- Le **service des JNDF** (API `/point`) ne garde qu'un nœud sur 11 du maillage de Gironde XL : trop
+  grossier pour décrire une section de quelques centaines de mètres.
+- Les **stations hydrométriques** ne donnent pas de débit dans la partie de l'estuaire soumise à la marée
+  (pas de relation hauteur-débit quand le courant s'inverse).
+
+Il faut donc, pour chaque période étudiée, **une simulation de Gironde XL qui la couvre** : les fichiers
+`…gir2d…_AAAAMMJJ_3j.slf` (2D) et `…gir3d…_AAAAMMJJ_3j.slf` (3D, 9 plans ; un extrait autour de la zone
+suffit), déposés dans `~/data/garonne_numerique/entrees/gironde_xl/simulations/` (voir `DEMARRAGE.md`, étape 7).
+
+Chaque simulation couvre J 00 h → J+3 00 h UTC au pas horaire, mais **repart d'un état figé** (le
+16/02/2025) : ses 5 premières heures ne sont pas fiables et ne sont jamais utilisées. Le fichier 3D n'a
+pas de date : on prend celle du 2D de même date AAAAMMJJ.
+
+### Et Gironde XL, d'où tire-t-il ses propres conditions ?
+
+Gironde XL s'alimente lui-même, à partir de données qui existent pour n'importe quelle date (d'après son
+fichier de calcul et `sources-forcages.json`) :
+
+| Limite | Ce qui est imposé | Source |
+|---|---|---|
+| En mer (au large du Verdon) | la **marée astronomique**, calculée à partir de constantes harmoniques (atlas régional, base de données de marée n° 3 de TELEMAC, fichier `GRGCNEA.CL`), avec un coefficient de calage du marnage (0,95) | prédiction : aucune observation nécessaire, passé comme futur |
+| Garonne et Dordogne, en amont | les **débits** des rivières | stations hydrométriques (Hub'Eau) |
+| Surface | vent et pression | Open-Meteo |
+| Qualité de l'eau | salinité, température, oxygène | Copernicus, MAGEST |
+
+C'est possible parce que ses limites sont **hors de la zone où la marée et le courant se mélangent** :
+en mer, la marée se prédit ; loin en amont, le débit de la rivière se mesure. Nos sections, elles, sont
+en plein estuaire (à Ambès), où ni l'une ni l'autre de ces sources ne s'applique directement.
+
+### Pistes pour s'affranchir d'une simulation existante
+
+Gardées pour plus tard, à étudier :
+
+1. **Un modèle intermédiaire de toute la Gironde**, maillé par notre étape 2, et alimenté comme
+   Gironde XL (marée harmonique en mer, débits Hub'Eau en amont) : c'est refaire un modèle régional,
+   ce que fait aujourd'hui le bureau d'études qui révise Gironde XL.
+2. **Des prédictions de marée du SHOM** aux marégraphes voisins (niveaux prédits pour n'importe quelle
+   date), avec des courants déduits de la variation du niveau (prisme de marée : le volume qui entre
+   par une section est celui qui fait monter l'eau en amont). Demande un modèle de débit à caler sur
+   des simulations existantes, puis sur des mesures de courant (demandées à Ambès).
+3. **Des mesures de courant** (ADCP) aux sections, s'il en existe un jour en continu.
+
+## Comment ça marche
+
+```
+ maillage (étape 2)    période      simulation Gironde XL (entrees)    SHOM (API, entrees/shom)
+         │                │                     │                                       │
+         └────────────────┴─────────────────────┴───────────────────────────────────────┘
+                                         ▼
+ 1. RECALAGE     recalage.py     écarts Gironde XL - SHOM aux pleines et basses mers, au marégraphe
+                                 le plus proche de la zone
+                                         ▼
+ 2. DÉPART       chaine.py       la pleine mer qui précède (début - chauffe) : démarrage à l'étale
+                                         ▼
+ 3. CONDITIONS   conditions.py   cote des plans, U, V aux nœuds des sections, toutes les 10 min
+                                         ▼
+ 4. CONTRÔLES, puis EXPORT       ~/data/garonne_numerique/exports/3_forcages/<zone>_AAAAMMJJ_<id>/
+```
+
+### 1. Le recalage sur le SHOM
+
+Gironde XL est **en avance** sur la marée observée (15 min à Royan, environ 1 h 30 au Marquis, près de
+2 h à Bordeaux) et son **marnage est trop grand** en amont de Pauillac (constats du 09/09/2026 sur 7
+marégraphes). On le corrige au marégraphe du SHOM le plus proche de la zone :
+
+| Mode | Principe |
+|---|---|
+| **Pleines et basses mers séparées** (par défaut, modèle Ambès v3.1) | on apparie chaque pleine mer (PM) et chaque basse mer (BM) de Gironde XL à celle du SHOM ; on en tire une avance et un écart de niveau moyens **pour les PM** et **pour les BM**. Le temps de Gironde XL est « déformé » pour que chaque PM et chaque BM tombe à l'heure observée, et les niveaux sont corrigés demi-marée par demi-marée |
+| **Global** | une seule avance (moyenne des PM et des BM) et une correction linéaire des niveaux (marnage et niveau moyen) |
+| **Aucun** | Gironde XL tel quel (voyant orange) |
+
+Les écarts sont mesurés sur les heures fiables de la simulation où le SHOM a des observations (il en
+faut au moins 2 PM et 2 BM). Pour une période **sans observation** (prévision), on saisit les écarts à
+la main ; au Marquis, le formulaire propose ceux du 09/09/2026 (avance 104 min aux PM, 141 min aux BM ;
+Gironde XL 0,58 m trop haut aux PM, 1,04 m trop bas aux BM).
+
+Les observations SHOM sont en m ZH : elles sont converties en IGN69 avec l'écart propre à chaque
+marégraphe (`garonne/references/maregraphes.py`). Elles sont gardées dans
+`~/data/garonne_numerique/entrees/shom/`, pour ne pas les télécharger deux fois.
+
+### 2. L'heure de départ et la chauffe
+
+On choisit le **début de la période d'intérêt** et sa durée. Le calcul démarre à la **pleine mer** (au
+marégraphe, après recalage) qui précède le début moins la **chauffe** (1 h par défaut) : à l'étale, les
+courants sont faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale =
+moyenne de la surface aux sections au départ). Avec le modèle Ambès, la chauffe utile était d'environ
+30 min.
+
+### 3. Les conditions aux sections
+
+Méthode du modèle Ambès v3.1, rendue générique :
+
+1. Gironde XL (cote des 9 plans, U, V) est interpolé aux nœuds des sections, aux instants de Gironde XL
+   qui correspondent aux instants réels (déformation du temps) ;
+2. la surface est corrigée de l'écart de niveau du marégraphe (la même correction sur les deux sections)
+   et les plans sont redistribués entre le fond de Gironde XL et la nouvelle surface ;
+3. sur les bancs, la vitesse est réduite sous 1 m d'eau chez nous ;
+4. les vitesses de chaque section sont ajustées pour que son **débit** soit celui de Gironde XL, corrigé
+   du rapport de marnage et de la déformation du temps. Le fond de Gironde XL est nettement plus profond
+   que les levés à Ambès (section 35 à 55 % plus grande) : sans cet ajustement, le débit entrant serait
+   trop faible (constaté avec la version 2 du modèle Ambès, débit environ moitié de celui de Gironde XL).
+
+### 4. Les contrôles
+
+| Contrôle | Orange si | Rouge si |
+|---|---|---|
+| Simulation du parent | | elle ne couvre pas la période (le calcul s'arrête avec un message) |
+| Recalage SHOM | mode « aucun » | |
+| Écart au SHOM sur la période | écart quadratique recalé - SHOM au-dessus de 0,30 m | |
+| Vitesses imposées | au-delà de 4 m/s | |
+| Débit de chaque section | facteur sur les vitesses en butée (0,3 ou 3) plus de 10 % du temps | |
+| Cote initiale | (information) | |
+
+## Ce que contient un export
+
+```
+~/data/garonne_numerique/exports/3_forcages/<zone>_AAAAMMJJ_<id>/
+├── bord.slf          fichier binaire de bord de TELEMAC-3D (BINARY BOUNDARY DATA FILE)
+├── maregraphe.csv    niveaux au marégraphe : Gironde XL brut, recalé (imposé), SHOM (m IGN69)
+├── extrema.csv       pleines et basses mers appariées qui ont servi au recalage
+├── debits.csv        débits visés et imposés à chaque section (m³/s, positifs vers l'aval)
+├── manifeste.json    maillage utilisé, simulation, recalage, départ, durée, chauffe, cote initiale
+└── rapport.html      figures (niveaux, débits), chiffres clés, contrôles
+```
+
+## Comparaison avec le modèle Ambès v3.1
+
+Sur le maillage `ambes_501_512` (préréglage Standard), la simulation de Gironde XL du 09/09/2026 et un
+début au 09/09 18 h UTC : départ à 16 h 50 UTC (v3.1 : 16 h 40), cote initiale 3,265 m IGN69 (v3.1 :
+3,250 m), surface moyenne imposée à moins de 6 cm de celle de v3.1 en moyenne quadratique (12 cm au plus).
+Les écarts restants viennent des écarts SHOM mesurés à nouveau (et non recopiés) et du nouveau maillage.
+
+## Limites connues
+
+- **Une seule simulation** de Gironde XL par forçage : une période qui chevauche deux simulations n'est
+  pas encore recollée (choisir la simulation qui commence la veille ; 67 h utilisables).
+- **Pas encore de vent ni de pression** : comme le modèle Ambès v3.1. Le fichier 2D de Gironde XL
+  contient le vent : à brancher après vérification du format attendu par TELEMAC v8p2.
+- Le recalage suppose des écarts **réguliers** d'une marée à l'autre (vérifier le tableau des extrema) ;
+  il est fait à un seul marégraphe, appliqué aux deux sections.
+
+Félix Besançon

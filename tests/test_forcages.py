@@ -1,0 +1,213 @@
+"""Tests de l'étape 3 (forçages) : un parent fabriqué (marée M2 sur un fleuve droit) et un SHOM fabriqué
+(la même marée, en retard de 90 min aux PM et de 140 min aux BM, marnage réduit).
+
+Lancer depuis la racine du dépôt : `python -m pytest tests -q`
+"""
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+import triangle as tr
+
+from garonne import controles as ctl
+from garonne import exports
+from garonne.forcages import chaine as fch
+from garonne.forcages import conditions, parent, recalage
+from garonne.maillage import chaine as mch
+from garonne.maillage import domaines, tailles
+from garonne.references import maregraphes
+from garonne.telemac import bord, frontieres as cli, selafin
+
+import test_maillage as tm
+
+PERIODE_H = 12.42
+JOUR = pd.Timestamp("2026-09-09", tz="UTC")
+SITE = "Le Marquis"
+XS, YS = maregraphes.MAREGRAPHES[SITE]["xy"]
+
+
+def maree_parent(t_h):
+    """Surface libre du parent (m IGN69) : M2, amplitude 3 m autour de 1 m."""
+    return 1.0 + 3.0 * np.cos(2 * np.pi * (np.asarray(t_h) - 2.0) / PERIODE_H)
+
+
+def shom_ign69(index: pd.DatetimeIndex) -> pd.Series:
+    """Le « SHOM » : chaque PM 90 min et chaque BM 140 min après le parent ; PM 0,5 m plus basse, BM 1 m plus haute."""
+    th = (index - JOUR).total_seconds().to_numpy() / 3600
+    lag = (115 - 25 * np.cos(2 * np.pi * (th - 115 / 60 - 2.0) / PERIODE_H)) / 60   # phase du parent
+    zp = maree_parent(th - lag)
+    return pd.Series(-1.0 + 0.75 * (zp + 2.0), index=index)      # parent 4 m -> 3,5 m ; parent -2 m -> -1 m
+
+
+@pytest.fixture
+def donnees(tmp_path, monkeypatch):
+    monkeypatch.setenv("GARONNE_DONNEES", str(tmp_path / "data"))
+    return tmp_path
+
+
+def _ecrire_parent(dossier, decalage_x=0.0):
+    """Parent 2D (FREE SURFACE) et 3D (9 plans : Z, U, V) sur un maillage couvrant le fleuve d'essai et le marégraphe."""
+    fleuve, _ = tm._fleuve()
+    xmin, ymin, xmax, ymax = fleuve.union(domaines.Polygon([(XS - 500, YS - 500), (XS + 500, YS - 500),
+                                                           (XS + 500, YS + 500), (XS - 500, YS + 500)])).buffer(200).bounds
+    o = np.array([xmin, ymin])
+    v = np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]]) - o
+    r = tr.triangulate({"vertices": v, "segments": [[0, 1], [1, 2], [2, 3], [3, 0]]}, "pq30a200000")
+    xy = r["vertices"] + o
+    ikle = r["triangles"]
+    temps = [3600.0 * k for k in range(73)]
+    th = np.array(temps) / 3600
+    zs = maree_parent(th)
+    fond = -12.0
+    es = tm.ZONE.axe_s
+    vitesse = -1.5 * np.sin(2 * np.pi * (th - 2.0) / PERIODE_H)       # flot quand la mer monte (vers l'amont)
+    n = len(xy)
+    selafin.ecrire(dossier / "RESULT-gir2d_test_20260909_3j.slf", xy[:, 0], xy[:, 1], ikle,
+                   [("VELOCITY U", "M/S"), ("FREE SURFACE", "M"), ("BOTTOM", "M")], temps,
+                   lambda k: [np.full(n, vitesse[k] * es[0]), np.full(n, zs[k]), np.full(n, fond)],
+                   date_origine=datetime(2026, 9, 9))
+    npl = 9
+    ik3 = np.vstack([np.c_[ikle + j * n, ikle + (j + 1) * n] for j in range(npl - 1)])
+    frac = np.linspace(0, 1, npl)
+
+    def valeurs(k):
+        Z = np.concatenate([np.full(n, fond + f * (zs[k] - fond)) for f in frac])
+        U = np.concatenate([np.full(n, vitesse[k] * es[0] * (0.6 + 0.4 * f)) for f in frac])
+        V = np.concatenate([np.full(n, vitesse[k] * es[1] * (0.6 + 0.4 * f)) for f in frac])
+        return [Z, U, V]
+    selafin.ecrire(dossier / "gir3d_test_20260909_3j.slf", np.tile(xy[:, 0], npl), np.tile(xy[:, 1], npl), ik3,
+                   [("ELEVATION Z", "M"), ("VELOCITY U", "M/S"), ("VELOCITY V", "M/S")], temps, valeurs, nplan=npl)
+
+
+def _maillage_essai(tmp_path, monkeypatch):
+    """Maillage exporté sur le fleuve d'essai (fond et parent de test_maillage)."""
+    parent_geo = tmp_path / "parent_geo.slf"
+    fleuve, _ = tm._fleuve()
+    xy = np.asarray(fleuve.exterior.coords)[:-1]
+    r = tr.triangulate({"vertices": xy - [tm.X0, tm.Y0], "segments": np.c_[np.arange(4), (np.arange(4) + 1) % 4]}, "pq30a20000")
+    v = r["vertices"] + [tm.X0, tm.Y0]
+    selafin.ecrire(parent_geo, v[:, 0], v[:, 1], r["triangles"], [("BOTTOM", "M")], [0.0], [[np.full(len(v), -9.0)]])
+    monkeypatch.setenv("GARONNE_GEOMETRIE_PARENT", str(parent_geo))
+    domaines.contour_parent.cache_clear()
+    mch._parent.cache_clear()
+    fond = tm._fond_export(tmp_path)
+    return exports.ouvrir(mch.lancer(fond, tm.ZONE, "economique").dossier)
+
+
+# ---------------------------------------------------------------- recalage
+def test_extrema_et_recalage():
+    t = pd.date_range(JOUR, JOUR + pd.Timedelta(hours=72), freq="1h")
+    zp = pd.Series(maree_parent((t - JOUR).total_seconds() / 3600), index=t)
+    obs = shom_ign69(pd.date_range(JOUR, JOUR + pd.Timedelta(hours=72), freq="1min"))
+    rec = recalage.estimer(zp, obs, "extrema", SITE, JOUR + pd.Timedelta(hours=5))
+    assert rec.avance_PM == pytest.approx(90, abs=6) and rec.avance_BM == pytest.approx(140, abs=6)
+    assert rec.dz_PM == pytest.approx(0.5, abs=0.05) and rec.dz_BM == pytest.approx(-1.0, abs=0.05)
+    tau = pd.date_range(JOUR + pd.Timedelta(hours=10), JOUR + pd.Timedelta(hours=60), freq="10min")
+    d = recalage.deformer(zp, rec, tau)
+    recale = maree_parent((d.t_parent - JOUR).total_seconds().to_numpy() / 3600) + d.delta
+    assert np.sqrt(np.mean((recale - shom_ign69(tau).to_numpy()) ** 2)) < 0.10
+    assert (d.dt_parent > 0).all()
+    with pytest.raises(ValueError, match="Mode de recalage inconnu"):
+        recalage.estimer(zp, obs, "magique", SITE, JOUR)
+
+
+def test_recalage_aucun_et_global():
+    t = pd.date_range(JOUR, JOUR + pd.Timedelta(hours=72), freq="1h")
+    zp = pd.Series(maree_parent((t - JOUR).total_seconds() / 3600), index=t)
+    tau = pd.date_range(JOUR + pd.Timedelta(hours=10), JOUR + pd.Timedelta(hours=20), freq="10min")
+    d = recalage.deformer(zp, recalage.Recalage("aucun", SITE), tau)
+    assert (d.t_parent == tau).all() and np.allclose(d.delta, 0)
+    obs = shom_ign69(pd.date_range(JOUR, JOUR + pd.Timedelta(hours=72), freq="1min"))
+    g = recalage.estimer(zp, obs, "global", SITE, JOUR + pd.Timedelta(hours=5))
+    assert g.avance_moyenne == pytest.approx(115, abs=8) and 0.6 < g.a < 1.0
+
+
+def test_maregraphe_proche():
+    assert recalage.maregraphe_proche(419486.83, 6440170.04) == "Le Marquis"
+
+
+# ---------------------------------------------------------------- parent
+def test_inventaire_et_choix(donnees):
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True)
+    _ecrire_parent(d)
+    sims = parent.inventaire()
+    assert len(sims) == 1 and sims[0].complete
+    s = sims[0]
+    assert s.debut == JOUR and s.debut_fiable == JOUR + pd.Timedelta(hours=5) and s.fin == JOUR + pd.Timedelta(hours=72)
+    assert parent.choisir(sims, JOUR + pd.Timedelta(hours=6), JOUR + pd.Timedelta(hours=50)) is s
+    assert parent.choisir(sims, JOUR + pd.Timedelta(hours=2), JOUR + pd.Timedelta(hours=50)) is None
+    z = parent.serie_surface(str(s.fichier_2d), s.debut, XS, YS)
+    assert np.allclose(z.to_numpy(), maree_parent(np.arange(73)), atol=1e-4)
+
+
+# ---------------------------------------------------------------- chaîne complète
+def test_chaine_forcages(donnees, monkeypatch):
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+    obs = lambda site, debut, fin: shom_ign69(pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")) \
+        + maregraphes.MAREGRAPHES[site]["dzhref"]                                    # le SHOM est en m ZH
+    res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs)
+    assert res.recalage.maregraphe == SITE
+    assert res.recalage.avance_PM == pytest.approx(90, abs=6)
+    # départ à une pleine mer réelle, avant (début - chauffe)
+    assert res.depart <= JOUR + pd.Timedelta(hours=19)
+    niv = res.niveaux_maregraphe()
+    assert abs((res.depart - niv.parent_recale.iloc[:20].idxmax()).total_seconds()) <= 600
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    c = res.conditions
+    assert c.Z.shape == c.U.shape and c.Z.shape[1] == 9 and c.Z.shape[2] == sum(len(s) for s in c.sections)
+    assert c.noms == ["amont", "aval"]
+    # surface imposée = surface recalée au marégraphe (parent uniforme : même correction partout)
+    assert np.allclose(c.Z[:, -1, :].mean(1), niv.parent_recale.to_numpy(), atol=0.02)
+    fch.exporter(res)
+    lu = bord.lire_bord(res.dossier / "bord.slf")
+    noeuds, types = cli.lire_cli(m.chemin("conditions.cli"))
+    liquides = [n for n, t in zip(noeuds, types) if t != "mur"]
+    assert list(lu["noeuds"]) == liquides
+    assert lu["Z"].shape == c.Z.shape and lu["date_origine"].replace(tzinfo=None) == res.depart.to_pydatetime().replace(tzinfo=None)
+    man = exports.ouvrir(res.dossier).manifeste
+    assert man["entrees"] == {"maillage": m.id}
+    assert man["cote_initiale_ign69"] == pytest.approx(c.cote_initiale, abs=1e-3)
+    for nom in ("bord.slf", "maregraphe.csv", "extrema.csv", "debits.csv", "manifeste.json", "rapport.html"):
+        assert (res.dossier / nom).exists(), nom
+
+
+def test_periode_hors_simulation(donnees, monkeypatch):
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+    with pytest.raises(ValueError, match="ne couvre pas la période"):
+        fch.calculer(m, sim, JOUR + pd.Timedelta(hours=40), duree_h=48, mode="aucun", observations=lambda *a: pd.Series(dtype=float))
+
+
+def test_sans_shom_il_faut_saisir(donnees, monkeypatch):
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+    vide = lambda *a: pd.Series(dtype=float)
+    with pytest.raises(ValueError, match="saisir les écarts"):
+        fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, observations=vide)
+    res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, observations=vide,
+                       ecarts_saisis=dict(avance_PM=90, avance_BM=140, dz_PM=0.5, dz_BM=-1.0))
+    assert "saisis" in res.recalage.source and res.recalage.avance_BM == 140
+
+
+def test_cache_shom(donnees, monkeypatch):
+    appels = []
+
+    def faux(site, debut, fin, timeout=60):
+        appels.append(1)
+        return pd.Series([1.0, 2.0], index=pd.DatetimeIndex([pd.Timestamp(debut), pd.Timestamp(fin)]), name=site)
+    monkeypatch.setattr(maregraphes, "observations", faux)
+    a = fch.observations_shom(SITE, JOUR, JOUR + pd.Timedelta(hours=3))
+    b = fch.observations_shom(SITE, JOUR, JOUR + pd.Timedelta(hours=3))
+    assert len(appels) == 1 and np.allclose(a.to_numpy(), b.to_numpy()) and b.index.tz is not None

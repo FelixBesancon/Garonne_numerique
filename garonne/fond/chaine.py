@@ -11,7 +11,7 @@ séparés, pour afficher un aperçu et les contrôles AVANT d'écrire quoi que c
     chaine.exporter(resultat)                      # écrit l'export
     chaine.lancer(date_cible, ...)                 # les deux d'un coup (comme avant)
 
-Un export est rangé dans ~/data/garonne/1_bathymetrie/AAAAMMJJ_<sources>_<id>/ :
+Un export est rangé dans <données>/exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/ :
     bathy_globale.parquet / .xyz   le résultat (profondeur en m sous le zéro hydrographique)
     manifeste.json                 d'où vient le fond, réglages, contrôles (lu par les notebooks suivants)
     rapport.html                   le tableau de bord : à ouvrir en premier, liens vers tout le reste

@@ -14,10 +14,11 @@ suivantes, on ouvre directement le notebook de l'étape voulue.
 4. [Ranger la clé Vigie](#4-ranger-la-clé-vigie)
 5. [Ranger les fichiers Giros et construire le socle](#5-ranger-les-fichiers-giros-et-construire-le-socle)
 6. [Récupérer la géométrie de Gironde XL](#6-récupérer-la-géométrie-de-gironde-xl)
-7. [Le parcours : quels notebooks, dans quel ordre](#7-le-parcours--quels-notebooks-dans-quel-ordre)
-8. [Où sont les résultats, et comment faire de la place](#8-où-sont-les-résultats-et-comment-faire-de-la-place)
-9. [Mettre à jour le projet](#9-mettre-à-jour-le-projet)
-10. [Si ça ne marche pas](#10-si-ça-ne-marche-pas)
+7. [Déposer une simulation de Gironde XL](#7-déposer-une-simulation-de-gironde-xl)
+8. [Le parcours : quels notebooks, dans quel ordre](#8-le-parcours--quels-notebooks-dans-quel-ordre)
+9. [Où sont les résultats, et comment faire de la place](#9-où-sont-les-résultats-et-comment-faire-de-la-place)
+10. [Mettre à jour le projet](#10-mettre-à-jour-le-projet)
+11. [Si ça ne marche pas](#11-si-ça-ne-marche-pas)
 
 ---
 
@@ -29,6 +30,7 @@ suivantes, on ouvre directement le notebook de l'étape voulue.
 | Un accès à la plateforme Giros (SFTPGo) | Fabrice | étape 0 (socle des levés) |
 | La **clé Vigie** (un fichier `.json`) | Fabrice | étape 1, seulement pour utiliser les levés Vigie |
 | Le dépôt **Gironde XL 3D** (ou au moins son fichier `girxl_GC_MOR1808tm_93V5.slf`) | Fabrice, GitLab du Port | étape 2 (maillage) |
+| Une **simulation de Gironde XL** qui couvre la période étudiée (fichiers `gir2d…` et `gir3d…`) | équipe JNDF, via Fabrice | étape 3 (forçages) |
 
 La clé Vigie est facultative : sans elle, on travaille avec les levés Giros seuls.
 
@@ -37,15 +39,16 @@ copient dans ce terminal, une ligne après l'autre, puis *Entrée*.
 
 ## 2. Récupérer et installer le projet
 
-Dans le terminal :
+Dans le terminal, aller dans le dossier où vous rangez vos projets (`cd chemin/du/dossier`), puis :
 
 ```bash
-mkdir -p ~/scripts-jupyter
-cd ~/scripts-jupyter
 git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
 cd garonne-numerique
 pip install --user -r requirements.txt
 ```
+
+Le projet est alors dans le sous-dossier `garonne-numerique`. Dans la suite, « le dossier du projet »
+désigne ce dossier (par exemple `~/scripts-jupyter/garonne-numerique`).
 
 La dernière commande installe les bibliothèques Python du projet (quelques minutes). Si elle affiche
 des avertissements en jaune, ce n'est pas grave ; une ligne rouge `ERROR` l'est.
@@ -66,23 +69,44 @@ compte : il n'est jamais envoyé sur GitHub ni GitLab.
 Dans le terminal, depuis le dossier du projet :
 
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 cp .env.exemple .env
 ```
 
 Pour l'ouvrir : le navigateur de fichiers de Jupyter cache les fichiers qui commencent par un point.
-Utiliser le menu *File → Open from Path…* et taper `scripts-jupyter/garonne-numerique/.env`.
+Utiliser le menu *File → Open from Path…* et taper le chemin du fichier depuis votre dossier personnel,
+par exemple `scripts-jupyter/garonne-numerique/.env`.
 
-Les valeurs par défaut conviennent si vous rangez tout aux emplacements de ce guide. Les lignes à
-regarder :
+Les valeurs par défaut conviennent si vous rangez tout aux emplacements de ce guide. En général, il n'y
+a **rien à changer** :
 
-| Ligne | À mettre |
+| Ligne | Rôle |
 |---|---|
-| `GARONNE_DONNEES=~/data/garonne` | où ranger les résultats (laisser tel quel) |
-| `GARONNE_GIROS_BRUT=~/data/giros_brut` | où sont les fichiers téléchargés de Giros (étape 5) |
-| `GARONNE_SOCLE=~/data/socle` | où le socle est construit (laisser tel quel) |
+| `GARONNE_DONNEES=~/data/garonne_numerique` | le dossier de toutes les données du projet (voir ci-dessous) |
 | `GARONNE_CLE_VIGIE=~/.secrets/vigie-jupyter-storage.json` | où est la clé Vigie (étape 4) |
-| `GARONNE_GEOMETRIE_PARENT=~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf` | où est la géométrie de Gironde XL (étape 6) |
+
+Les autres lignes, en commentaire (`#`), ne servent que pour mettre un dossier ailleurs.
+
+**Le dossier des données** a deux parties : ce qu'on y **dépose** (`entrees/`) et ce que produisent les
+notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer où.
+
+```
+~/data/garonne_numerique/
+├── entrees/                   ce qu'on dépose (ou que le projet télécharge)
+│   ├── giros/                 les fichiers .xyz de Giros, tels que téléchargés (étape 5)
+│   ├── gironde_xl/
+│   │   ├── geometrie/         la géométrie de Gironde XL (étape 6)
+│   │   └── simulations/       les simulations de Gironde XL de chaque période (étape 7)
+│   └── shom/                  observations SHOM téléchargées par le notebook 3 (rien à faire)
+└── exports/                   ce que produisent les notebooks, un dossier par étape
+    ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/  4_modelisation/  5_validation/
+```
+
+Pour créer tous ces dossiers d'un coup (sinon, les notebooks les créent eux-mêmes) :
+
+```bash
+mkdir -p ~/data/garonne_numerique/entrees/{giros,gironde_xl/geometrie,gironde_xl/simulations,shom}
+mkdir -p ~/data/garonne_numerique/exports
+```
 
 Enregistrer (*Ctrl + S*), puis fermer l'onglet.
 
@@ -120,15 +144,16 @@ Giros** (par exemple une fois par mois).
    on passe par Python) :
 
    ```bash
-   mkdir -p ~/data/giros_brut
-   python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/data/giros_brut/
-   ls ~/data/giros_brut
+   mkdir -p ~/data/garonne_numerique/entrees/giros
+   python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/data/garonne_numerique/entrees/giros/
+   ls ~/data/garonne_numerique/entrees/giros
    ```
 
    La dernière commande doit lister `2022`, `2023`… `GENERAUX`, `QUAIS`… Si tout est dans un sous-dossier
-   en plus, indiquer ce sous-dossier dans le `.env` (`GARONNE_GIROS_BRUT`).
+   en plus, remonter son contenu d'un cran, ou indiquer ce sous-dossier dans le `.env`
+   (ligne `GARONNE_GIROS_BRUT`, sans le `#`).
 4. **Construire le socle** : ouvrir `0_socle/construction_socle.ipynb`, puis *Run → Run All Cells*.
-   Compter quelques minutes. À la fin, le socle est dans `~/data/socle/`.
+   Compter quelques minutes. À la fin, le socle est dans `~/data/garonne_numerique/exports/0_socle/`.
 
 On ne modifie jamais le socle ni les fichiers téléchargés à la main. Pour corriger une zone, une date ou
 écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif), puis on
@@ -139,19 +164,50 @@ relance le notebook.
 *Nécessaire pour l'étape 2 (maillage).* Le maillage reprend les rives du modèle Gironde XL 3D : il lui
 faut le fichier `girxl_GC_MOR1808tm_93V5.slf` (environ 4 Mo).
 
-- Si vous avez le dépôt Gironde XL 3D en `.zip` : le déposer sur le hub, puis
+Il se range dans `~/data/garonne_numerique/entrees/gironde_xl/geometrie/`. C'est un seul fichier, qui ne
+change pas d'une date à l'autre : on le dépose une fois pour toutes (à ne pas confondre avec les
+**simulations** de l'étape 7, qui changent à chaque période).
+
+- Si vous avez seulement le fichier `.slf` : le déposer dans votre dossier personnel, puis
   ```bash
-  mkdir -p ~/gironde-xl3d
-  python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/gironde-xl3d-zip/
-  find ~/gironde-xl3d-zip -name "girxl_GC_MOR1808tm_93V5.slf" -exec cp {} ~/gironde-xl3d/ \;
-  ls ~/gironde-xl3d
+  mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/geometrie
+  mv ~/girxl_GC_MOR1808tm_93V5.slf ~/data/garonne_numerique/entrees/gironde_xl/geometrie/
   ```
-- Si vous avez seulement le fichier `.slf` : le déposer, puis
-  `mkdir -p ~/gironde-xl3d && mv ~/girxl_GC_MOR1808tm_93V5.slf ~/gironde-xl3d/`.
+- Si vous avez le dépôt Gironde XL 3D en `.zip` : le déposer, puis
+  ```bash
+  mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/geometrie
+  python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/gironde-xl3d-zip/
+  find ~/gironde-xl3d-zip -name "girxl_GC_MOR1808tm_93V5.slf" -exec cp {} ~/data/garonne_numerique/entrees/gironde_xl/geometrie/ \;
+  ls ~/data/garonne_numerique/entrees/gironde_xl/geometrie
+  ```
 
-Le fichier peut être ailleurs : il suffit d'indiquer son chemin dans le `.env` (`GARONNE_GEOMETRIE_PARENT`).
+## 7. Déposer une simulation de Gironde XL
 
-## 7. Le parcours : quels notebooks, dans quel ordre
+*Nécessaire pour l'étape 3 (forçages).* Notre modèle ne couvre qu'un morceau du fleuve : à ses deux
+limites, il faut lui donner à chaque instant le niveau et les courants, et c'est la simulation de
+Gironde XL **de la même période** qui les fournit. Les marégraphes du SHOM servent ensuite à la corriger,
+mais ne peuvent pas la remplacer (ils ne donnent pas les courants). Explications : `docs/forcages.md`.
+
+Une simulation = **deux fichiers**, déposés tels quels, sans les renommer :
+
+- `…gir2d…_AAAAMMJJ_3j.slf` (environ 150 Mo) ;
+- `…gir3d…_AAAAMMJJ_3j.slf` (un extrait autour de la zone suffit).
+
+Chaque simulation couvre 3 jours à partir du jour J à 0 h (UTC), mais ses 5 premières heures ne sont pas
+fiables. Pour étudier le 09/09 à partir de 6 h, une simulation du 09/09 suffit ; pour le 09/09 à 2 h, il
+faut celle du 08/09.
+
+Dans le terminal, après avoir déposé les fichiers dans votre dossier personnel (bouton *Upload*) :
+
+```bash
+mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/simulations
+mv ~/*gir2d*.slf ~/*gir3d*.slf ~/data/garonne_numerique/entrees/gironde_xl/simulations/
+ls ~/data/garonne_numerique/entrees/gironde_xl/simulations
+```
+
+Le notebook `3_forcages` liste les simulations déposées et la période que chacune couvre.
+
+## 8. Le parcours : quels notebooks, dans quel ordre
 
 Les dossiers du projet sont numérotés dans l'ordre du parcours. Chaque notebook s'utilise de la même
 façon :
@@ -169,7 +225,7 @@ façon :
 | 0 | `0_socle/construction_socle.ipynb` | la première fois, puis après chaque téléchargement Giros | le socle des levés |
 | 1 | `1_bathymetrie/1_fond_a_date.ipynb` | pour chaque date étudiée | le fond de l'estuaire à cette date (fichier `.xyz`) |
 | 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
-| 3 | `3_forcages/` | à venir | la marée aux limites, recalée sur le SHOM, et le vent |
+| 3 | `3_forcages/3_forcages.ipynb` | pour chaque période étudiée | la marée et les courants aux limites, recalés sur le SHOM |
 | 4 | `4_modelisation/` | à venir | un modèle d'essai, puis un dépôt pour Lisos |
 | 5 | `5_validation/` | à venir | la comparaison de la simulation avec les marégraphes du SHOM |
 
@@ -180,16 +236,18 @@ s'arrête dès la préparation avec un message qui dit quoi faire.
 Les notebooks du dossier `1_bathymetrie/etudes/` sont des **études ponctuelles** d'un réglage : ils ne
 font pas partie du parcours.
 
-## 8. Où sont les résultats, et comment faire de la place
+## 9. Où sont les résultats, et comment faire de la place
 
-Tous les résultats sont rangés hors du projet, dans `~/data/garonne/`, un dossier par étape :
+Tous les résultats sont rangés hors du projet, dans `~/data/garonne_numerique/exports/`, un dossier par
+étape :
 
 ```
-~/data/garonne/
+~/data/garonne_numerique/exports/
+├── 0_socle/          le socle des levés (reconstruit en entier à chaque fois)
 ├── 1_bathymetrie/    un dossier par fond (date, sources, identifiant)
 ├── 2_maillage/       un dossier par maillage (zone, préréglage, identifiant)
-├── 3_forcages/  4_modelisation/  5_validation/   (à venir)
-└── cache/            fichiers temporaires, recalculés si on les efface
+├── 3_forcages/       un dossier par forçage (zone, date, identifiant)
+└── 4_modelisation/  5_validation/   (à venir)
 ```
 
 Dans chaque dossier de résultat :
@@ -203,12 +261,29 @@ Pour faire de la place : un notebook `outils/nettoyage` est prévu. En attendant
 d'un résultat dont on n'a plus besoin (clic droit, *Delete*). Attention : un maillage a besoin du fond
 dont il vient pour être refait.
 
-## 9. Mettre à jour le projet
+### Si vous aviez déjà des données aux anciens emplacements
+
+Avant le 11/12/2026, le projet rangeait ses données ailleurs. Pour les déplacer (à faire une seule fois,
+en sautant les lignes des dossiers que vous n'avez pas) :
+
+```bash
+mkdir -p ~/data/garonne_numerique/entrees/gironde_xl ~/data/garonne_numerique/exports
+mv ~/data/giros_brut ~/data/garonne_numerique/entrees/giros
+mv ~/data/socle ~/data/garonne_numerique/exports/0_socle
+mv ~/data/garonne/1_bathymetrie ~/data/garonne/2_maillage ~/data/garonne/3_forcages ~/data/garonne_numerique/exports/
+mv ~/data/garonne/entrees/gironde_xl ~/data/garonne_numerique/entrees/gironde_xl/simulations
+```
+
+Puis vérifier que `~/data/garonne/` est vide avant de le supprimer. Les exports déplacés réapparaissent
+dans les listes des notebooks.
+
+## 10. Mettre à jour le projet
 
 Quand une nouvelle version est disponible sur GitHub :
 
+Depuis le dossier du projet :
+
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 git pull
 pip install --user -r requirements.txt
 ```
@@ -223,17 +298,20 @@ git checkout -- NOM_DU_NOTEBOOK.ipynb
 git pull
 ```
 
-## 10. Si ça ne marche pas
+## 11. Si ça ne marche pas
 
 | Message ou symptôme | Que faire |
 |---|---|
 | « Bibliothèques manquantes… Redémarrez le noyau » | normal la première fois : *Kernel → Restart Kernel*, puis *Run All Cells* |
-| « Socle introuvable ou vide » | faire l'étape 5 (construire le socle), ou corriger `GARONNE_SOCLE` dans le `.env` |
-| « Fichiers Giros introuvables » | vérifier l'étape 5.3 (`ls ~/data/giros_brut`), ou corriger `GARONNE_GIROS_BRUT` |
+| « Socle introuvable ou vide » | faire l'étape 5 (construire le socle) |
+| « Fichiers Giros introuvables » | vérifier l'étape 5.3 (`ls ~/data/garonne_numerique/entrees/giros`) |
 | « Clé Vigie : ✗ absente » | choisir « Socle Giros » dans le formulaire, ou faire l'étape 4 |
-| « Géométrie du modèle parent introuvable » | faire l'étape 6, ou corriger `GARONNE_GEOMETRIE_PARENT` |
+| « Géométrie de Gironde XL introuvable » | faire l'étape 6 (le fichier va dans `entrees/gironde_xl/geometrie/`) |
 | « Aucun fond exporté » (notebook 2) | exporter d'abord un fond avec le notebook 1 |
-| `ModuleNotFoundError: garonne` | le notebook a été copié hors du projet : l'ouvrir depuis `~/scripts-jupyter/garonne-numerique/` |
+| « Aucune simulation complète de Gironde XL » (notebook 3) | faire l'étape 7 (les deux fichiers 2D et 3D) |
+| « La simulation du parent ne couvre pas la période » | déposer la simulation qui commence la veille, ou décaler le début |
+| « Pas d'observation SHOM… saisir les écarts » | période sans observation (prévision) : cocher « Saisir les écarts » |
+| `ModuleNotFoundError: garonne` | le notebook a été copié hors du projet : l'ouvrir depuis le dossier du projet |
 | Le bouton d'export reste grisé | un contrôle est rouge : le tableau des contrôles dit lequel et pourquoi |
 | Un rapport s'ouvre en texte brut | clic droit, *Open in New Browser Tab* |
 | Autre erreur | copier le message d'erreur complet (la dernière ligne rouge et celles au-dessus) et l'envoyer à Félix |

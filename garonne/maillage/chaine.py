@@ -7,7 +7,7 @@ chaine.py : de la zone choisie au maillage TELEMAC exporté (étape 2).
         -> triangulation, fond aux nœuds, conditions aux limites  : calculer()   (rien n'est écrit)
         -> contrôles, puis export                                 : exporter()
 
-Un export est rangé dans ~/data/garonne/2_maillage/<zone>_<préréglage>_<id>/ :
+Un export est rangé dans <données>/exports/2_maillage/<zone>_<préréglage>_<id>/ :
     geometrie.slf        maillage et fond (BOTTOM, cote IGN69) : le fichier de géométrie de TELEMAC
     conditions.cli       conditions aux limites : rives (2 2 2), sections amont et aval (5 6 6)
     controle_fond.slf    pour QGIS ou BlueKenue : profondeur ZH, distance au sondage, origine du fond,
@@ -37,18 +37,20 @@ from garonne.telemac import frontieres as cli
 from garonne.telemac import selafin
 
 ETAPE = "maillages"
-GEOMETRIE_PARENT_DEFAUT = "~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf"
+
 NOMS_FRONTIERES = {triangulation.AMONT: "amont", triangulation.AVAL: "aval"}
 
 
 # ---------------------------------------------------------------- entrées
 def geometrie_parent() -> Path:
     """Fichier de géométrie du modèle parent (Gironde XL), lu dans le .env (GARONNE_GEOMETRIE_PARENT)."""
-    chemin = Path(config.reglage("GARONNE_GEOMETRIE_PARENT", GEOMETRIE_PARENT_DEFAUT)).expanduser()
+    defaut = config.dossier_entree("gironde_xl_geometrie") / config.FICHIER_GEOMETRIE_PARENT
+    chemin = Path(config.reglage("GARONNE_GEOMETRIE_PARENT") or defaut).expanduser()
     if not chemin.exists():
         raise FileNotFoundError(
-            f"Géométrie du modèle parent introuvable : {chemin}. Renseigner GARONNE_GEOMETRIE_PARENT dans le "
-            "fichier .env (fichier girxl_GC_MOR1808tm_93V5.slf du dépôt Gironde XL 3D).")
+            f"Géométrie de Gironde XL introuvable : {chemin}. Déposer le fichier {config.FICHIER_GEOMETRIE_PARENT} "
+            f"(dépôt Gironde XL 3D) dans {defaut.parent}, ou indiquer son emplacement dans le fichier .env "
+            "(GARONNE_GEOMETRIE_PARENT).")
     return chemin
 
 

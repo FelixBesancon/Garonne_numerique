@@ -5,7 +5,7 @@
 Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
 
 > **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
-> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `1_fond_a_date`, `2_maillage`.
+> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `0_socle`, `1_fond_a_date`, `2_maillage`, `3_forcages`.
 > Les autres notebooks du parcours arrivent étape par étape.
 > Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
 > [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
@@ -52,15 +52,20 @@ rapport de ce qu'il a produit.
 
 ## Où sont les résultats
 
-Les exports ne sont jamais dans le dépôt. Ils sont rangés sous `~/data/garonne/` (modifiable dans
-`.env`), un dossier par étape :
+Les données ne sont jamais dans le dépôt. Elles sont rangées dans un seul dossier, en deux parties :
+ce qu'on dépose (`entrees/`) et ce que produisent les notebooks (`exports/`).
 
 ```
-~/data/garonne/
-├── 1_bathymetrie/  2_maillage/  3_forcages/
-├── 4_modelisation/essais/  4_modelisation/lisos/
-├── 5_validation/
-└── cache/
+~/data/garonne_numerique/              (GARONNE_DONNEES, modifiable dans .env)
+├── entrees/                           ce qu'on dépose, ou que le projet télécharge
+│   ├── giros/                         fichiers .xyz de Giros, tels que téléchargés
+│   ├── gironde_xl/geometrie/          géométrie de Gironde XL (étape 2)
+│   ├── gironde_xl/simulations/        simulations de Gironde XL de chaque période (étape 3)
+│   └── shom/                          observations SHOM téléchargées
+└── exports/                           ce que produisent les notebooks, un dossier par étape
+    ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/
+    ├── 4_modelisation/essais/  4_modelisation/lisos/
+    └── 5_validation/
 ```
 
 Chaque export contient ses fichiers de données, un `manifeste.json` (d'où il vient, avec quels
@@ -74,7 +79,7 @@ garonne-numerique/
 ├── 0_socle/         construction du socle des levés Giros (à refaire après chaque téléchargement)
 ├── 1_bathymetrie/   1_fond_a_date : le fond à une date (+ etudes/ : études ponctuelles)
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
-├── 3_forcages/      à venir : conditions aux limites, recalage SHOM, vent
+├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM
 ├── 4_modelisation/  à venir : modèle d'essai et dépôt Lisos (avec ou sans navire)
 ├── 5_validation/    à venir : validation d'une simulation contre les marégraphes SHOM
 ├── outils/          nettoyage des exports, scripts de contrôle

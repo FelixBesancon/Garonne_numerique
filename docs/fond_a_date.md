@@ -36,7 +36,7 @@ voir [Accès à Vigie](#Accès-à-Vigie).
 ```
  SOURCES DES LEVÉS
  ┌─────────────────────────────────┐   ┌──────────────────────────────────┐
- │ Vigie (bucket Google Cloud)     │   │ Socle Giros (~/data/socle)       │
+ │ Vigie (bucket Google Cloud)     │   │ Socle Giros (~/data/garonne_numerique/exports/0_socle)       │
  │ levés au fil de l'eau (option)  │   │ 2022-2026 + généraux (défaut)    │
  │ sources/vigie.py                │   │ sources/socle.py                 │
  └───────────────┬─────────────────┘   └─────────────────┬────────────────┘
@@ -57,7 +57,7 @@ voir [Accès à Vigie](#Accès-à-Vigie).
                            ▼
  7. EXPORT        chaine.py + rapports.py
                            ▼
- RÉSULTATS  ~/data/garonne/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   (AAAAMMJJ = date cible)
+ RÉSULTATS  ~/data/garonne_numerique/exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   (AAAAMMJJ = date cible)
 ```
 
 `1_fond_a_date.ipynb` calcule le fond en mémoire (`chaine.calculer`), affiche l'aperçu et les contrôles,
@@ -99,11 +99,11 @@ garonne-numerique/
 ```
 ~/data/
 ├── parquet-bathy/                         ← l'ancien socle (LECTURE SEULE, à supprimer après validation)
-├── giros_brut/                            ← les fichiers de Giros tels que téléchargés (jamais modifiés)
-├── socle/                                 ← le socle, produit par 0_socle/construction_socle.ipynb (écrasé à chaque exécution)
-└── garonne/
-    ├── cache/fond/emprises_leves.parquet  ← rectangle de chaque levé (calculé une fois, mis à jour seul)
-    └── 1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
+└── garonne_numerique/
+    ├── entrees/giros/                     ← les fichiers de Giros tels que téléchargés (jamais modifiés)
+    ├── exports/0_socle/                   ← le socle, produit par 0_socle/construction_socle.ipynb (écrasé à chaque exécution)
+    │   └── emprises_leves.parquet         ← rectangle de chaque levé (calculé une fois, effacé avec le socle)
+    └── exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
         ├── rapport.html                   ← tableau de bord, à ouvrir en premier (ex-index.html)
         ├── manifeste.json                 ← origine, réglages, contrôles : lu par le notebook 2
         ├── guide_parametres.html          ← comprendre les paramètres (schémas, valeurs de ce fond)
@@ -126,7 +126,7 @@ export, un autre réglage (ou un socle reconstruit avec de nouveaux levés) cré
 | Source | Contenu | Statut |
 |---|---|---|
 | Vigie (`vigie-bathymetrie-prd-bucket`, `consolide/points.parquet`) | Chenal et souilles, au fil de l'eau (GPS WGS84, reprojeté en Lambert 93) | Source cible |
-| Socle Giros (`~/data/socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/construction_socle.ipynb` | **Source par défaut** |
+| Socle Giros (`~/data/garonne_numerique/exports/0_socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/construction_socle.ipynb` | **Source par défaut** |
 | Ancien socle (`~/data/parquet-bathy`, lecture seule) | Généraux (GXF) et historique 2005-2026 de l'ancien projet | Pour comparaison, à supprimer après validation |
 
 Les noms de zones diffèrent d'une source à l'autre (`St-Estèphe`, `saint_estephe`,
@@ -338,7 +338,7 @@ laissait parfois bien trop dézoomé pour voir quoi que ce soit.
 ## Feuille de route
 
 ### 1. Données et référentiel (court terme, peu de code)
-- [x] **Socle depuis Giros** : `0_socle/construction_socle.ipynb` (inventaire, corrections, écriture dans `~/data/socle`).
+- [x] **Socle depuis Giros** : `0_socle/construction_socle.ipynb` (inventaire, corrections, écriture dans `~/data/garonne_numerique/exports/0_socle`).
 - [x] **Choix des sources** dans `1_fond_a_date` : socle Giros (par défaut), socle Giros + Vigie, Vigie seul (plus tard),
       ancien socle (comparaison). Le choix est enregistré dans `parametres.json` et affiché dans les rapports.
 - [ ] Supprimer l'ancien socle `~/data/parquet-bathy` et l'ancien projet une fois le socle Giros validé.
@@ -434,7 +434,7 @@ Neuf bugs relevés le 20/11/2026, chacun avec son test dans `tests/test_fond.py`
 
 | N° | Où | Problème | Correction |
 |---|---|---|---|
-| 1 | `catalogue.ajouter_emprises` | utilisait `config.FICHIER_EMPRISES`, qui n'existait pas : fonction inutilisable | fichier défini (`~/data/garonne/cache/fond/emprises_leves.parquet`) |
+| 1 | `catalogue.ajouter_emprises` | utilisait `config.FICHIER_EMPRISES`, qui n'existait pas : fonction inutilisable | fichier défini (`exports/0_socle/emprises_leves.parquet`, à côté du socle) |
 | 2 | `sources/vigie.py` | identifiant d'un levé = nom du fichier : un fichier déposé sur deux zones rendait les points des deux zones pour chacune (points en double, mauvaise zone) | identifiant « fichier # zone # date » |
 | 3 | `assemblage.lisser_transitions` | carrés repérés par position mais modifiés par étiquette d'index (`.loc`) : faux résultat, ou plantage, si l'index n'est pas 0, 1, 2… | index renuméroté en entrée |
 | 4 | `chaine.lancer` | une clé de sources inconnue donnait une `KeyError` obscure avant le message prévu | message clair avant tout calcul |
