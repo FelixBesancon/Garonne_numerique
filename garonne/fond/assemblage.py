@@ -111,6 +111,30 @@ def exporter(assemblage: pd.DataFrame, dossier: Path) -> dict[str, Path]:
     return fichiers
 
 
+# Colonnes gardées pour les sondages bruts (option du formulaire, ajout du 11/12/2026) : de quel
+# levé vient chaque point, en plus de x, y, z.
+COLONNES_SONDAGES = ("x", "y", "z", "famille", "zone_projet", "date_mesure", "origine", "identifiant")
+
+
+def exporter_points(points: pd.DataFrame, dossier: Path) -> dict[str, Path]:
+    """Écrit sondages_bruts.parquet et sondages_bruts.xyz (option du formulaire, décochée par défaut).
+
+    Les sondages des levés retenus, UN POINT PAR MESURE, avant tout assemblage en grille (pas de
+    moyenne par carré, à la différence de bathy_globale) : pour retrouver le semis exact d'un levé
+    (comparaison avec un autre système, contrôle fin).
+
+    points : le résultat de catalogue.charger_points(selection), donc resultat.points de chaine.calculer().
+    """
+    dossier = Path(dossier)
+    dossier.mkdir(parents=True, exist_ok=True)
+    sortie = points[list(COLONNES_SONDAGES)].round({"x": DECIMALES, "y": DECIMALES, "z": DECIMALES})
+
+    fichiers = {"sondages_parquet": dossier / "sondages_bruts.parquet", "sondages_xyz": dossier / "sondages_bruts.xyz"}
+    sortie.to_parquet(fichiers["sondages_parquet"], index=False, compression="zstd")
+    sortie[["x", "y", "z"]].to_csv(fichiers["sondages_xyz"], sep=" ", header=False, index=False)
+    return fichiers
+
+
 # ── Masquage des levés secondaires sous l'emprise des levés prioritaires ─────
 COMBLEMENT_M = 25.0     # comblement des trous entre lignes de sondage pour définir l'emprise d'un levé
 

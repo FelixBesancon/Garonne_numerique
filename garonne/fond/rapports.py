@@ -311,12 +311,15 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
                 ("rapport_assemblage.html", "La bathymétrie produite : cotes, répartition, masquage, lissage, frontières, recouvrements")]
     fichiers = [("bathy_globale.xyz", "Résultat « X Y Z » (QGIS, Civil 3D, TELEMAC…)"),
                 ("bathy_globale.parquet", "Résultat au format Parquet (Python, DuckDB)"),
+                ("sondages_bruts.xyz", "Sondages des levés retenus, un point par mesure (option décochée par défaut)"),
+                ("sondages_bruts.parquet", "Les mêmes sondages, avec famille, zone et date, au format Parquet"),
                 ("selection.csv", "Sélection au format tableur"),
                 ("frontieres.csv", "Bilan des frontières au format tableur"),
                 ("recouvrements.csv", "Recouvrements entre levés au format tableur"),
                 ("masquage.csv", "Carrés retirés par le masquage, par levé secondaire et levé prioritaire"),
                 ("parametres.json", "Réglages utilisés pour cet assemblage"),
                 (exports.MANIFESTE, "Manifeste de l'export : origine, réglages, contrôles (lu par le notebook 2)")]
+    fichiers = [f for f in fichiers if not f[0].startswith("sondages_bruts") or (dossier / f[0]).exists()]
     tableau = lambda elements: ("<table><thead><tr><th>Fichier</th><th>Contenu</th><th>Taille</th></tr></thead><tbody>"
                                 + "".join(lien(n, d) for n, d in elements) + "</tbody></table>")
     contenu = (_en_tete(parametres) + boites + _section_controles(controles) + "<h2>Rapports</h2>"

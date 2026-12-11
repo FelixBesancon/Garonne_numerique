@@ -20,6 +20,8 @@ Un export est rangé dans <données>/exports/1_bathymetrie/AAAAMMJJ_<sources>_<i
     rapport_selection.html         le levé retenu pour chaque zone, et pourquoi
     rapport_assemblage.html        cotes, répartition, lissage, frontières, recouvrements
     selection.csv, frontieres.csv, recouvrements.csv, masquage.csv, parametres.json
+    sondages_bruts.parquet / .xyz  (optionnel) les sondages des levés retenus, un point par mesure,
+                                    AVANT l'assemblage en grille (pas de moyenne par carré)
 
 L'identifiant <id> dépend des réglages et des levés retenus : relancer la même date avec les mêmes
 réglages et les mêmes levés remplace l'export ; changer un réglage en crée un autre, à côté.
@@ -164,8 +166,14 @@ def nom_export(parametres: dict) -> str:
     return f"{pd.Timestamp(parametres['date_cible']):%Y%m%d}_{parametres['sources']}"
 
 
-def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
-    """Écrit l'export du fond. Refusé si un contrôle est bloquant (sauf forcer=True)."""
+def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -> Resultat:
+    """Écrit l'export du fond. Refusé si un contrôle est bloquant (sauf forcer=True).
+
+    sondages : écrit aussi sondages_bruts.parquet/.xyz (ajout du 11/12/2026, option du formulaire,
+        décochée par défaut) : les sondages des levés retenus, un point par mesure, avant
+        l'assemblage en grille. N'affecte pas l'identifiant de l'export (ni bathy_globale) : ce
+        n'est qu'un fichier de plus, pas un réglage du fond.
+    """
     if not ctl.exportable(resultat.controles) and not forcer:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(resultat.controles))
     p = resultat.parametres
@@ -181,10 +189,18 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
     if resultat.points is not None:
         recouvrement.carte(resultat.points, resultat.selection, resultat.recouvrements, resultat.grille,
                            resultat.frontieres, dossier / "carte_emprises.html")
+        if sondages:
+            fichiers.update(assemblage.exporter_points(resultat.points, dossier))
     (dossier / "parametres.json").write_text(json.dumps(p, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Manifeste : ce que les notebooks suivants lisent
     g = resultat.grille
+    fichiers_manifeste = {"grille_parquet": "bathy_globale.parquet", "grille_xyz": "bathy_globale.xyz",
+                          "selection": "selection.csv", "frontieres": "frontieres.csv",
+                          "recouvrements": "recouvrements.csv", "masquage": "masquage.csv",
+                          "parametres": "parametres.json", "carte": "carte_emprises.html", "rapport": exports.RAPPORT}
+    if sondages:
+        fichiers_manifeste.update(sondages_parquet="sondages_bruts.parquet", sondages_xyz="sondages_bruts.xyz")
     export.manifeste.update(
         description=f"Fond au {pd.Timestamp(p['date_cible']):%d/%m/%Y} ({catalogue.LIBELLES_SOURCES[p['sources']]})",
         reference_verticale="profondeur en m sous le zéro hydrographique local (positive vers le bas)",
@@ -192,10 +208,8 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
         emprise={"x_min": float(g["x"].min()), "x_max": float(g["x"].max()),
                  "y_min": float(g["y"].min()), "y_max": float(g["y"].max())},
         parametres=p,
-        fichiers={"grille_parquet": "bathy_globale.parquet", "grille_xyz": "bathy_globale.xyz",
-                  "selection": "selection.csv", "frontieres": "frontieres.csv",
-                  "recouvrements": "recouvrements.csv", "masquage": "masquage.csv", "parametres": "parametres.json",
-                  "carte": "carte_emprises.html", "rapport": exports.RAPPORT},
+        sondages_exportes=sondages,
+        fichiers=fichiers_manifeste,
         controles=[c.en_dict() for c in resultat.controles],
         bilan_controles=ctl.bilan(resultat.controles),
     )

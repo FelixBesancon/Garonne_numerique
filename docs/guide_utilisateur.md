@@ -87,6 +87,8 @@ hydrographes.
    carrés de 5 m, lissage sur 100 m, pas de masquage. Le **masquage** (case à cocher, indépendante du
    lissage) retire les carrés d'un levé secondaire dans l'emprise d'un levé prioritaire : par exemple les
    généraux intercalés entre les lignes du chenal. Ordre de priorité : 1. souilles, 2. chenal, 3. généraux.
+   Une autre case, **« Exporter aussi les sondages bruts »** (décochée par défaut), écrit en plus les
+   points exacts des levés retenus, un par mesure, avant leur moyenne par carré dans `bathy_globale`.
 3. Cliquer sur **« Calculer l'aperçu »** (une dizaine de secondes). Rien n'est encore écrit. S'affichent :
    les contrôles, les points d'attention (zones sans levé, frontières et recouvrements en alerte) et la
    carte du fond.
