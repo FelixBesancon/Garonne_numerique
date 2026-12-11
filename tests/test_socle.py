@@ -30,7 +30,7 @@ def test_env(tmp_path):
 
 
 def test_dossier_etape(donnees):
-    assert config.dossier_etape("essais") == donnees / "4_modeles" / "essais"
+    assert config.dossier_etape("essais") == donnees / "4_modelisation" / "essais"
     with pytest.raises(ValueError):
         config.dossier_etape("inconnue")
 

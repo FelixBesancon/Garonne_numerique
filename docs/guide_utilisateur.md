@@ -1,7 +1,11 @@
 # Guide utilisateur de Garonne numérique
 
-Ce guide explique comment installer le projet sur le JupyterHub du Port et comment utiliser chaque
-notebook du parcours. Il grandit avec le projet : une section par étape, ajoutée quand l'étape est prête.
+Ce guide explique comment utiliser chaque notebook du parcours. Il grandit avec le projet : une section
+par étape, ajoutée quand l'étape est prête.
+
+**Première installation** : suivre d'abord [DEMARRAGE.md](../DEMARRAGE.md), à la racine du dépôt (pas à pas
+à partir de zéro : dépôt, fichier `.env`, clés, fichiers Giros, ordre des notebooks). Les sections
+« Installation » ci-dessous en sont le résumé.
 
 ## Installation
 
@@ -71,10 +75,10 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 - Chaque export est un dossier qui contient ses données, un `manifeste.json` (d'où il vient, avec
   quels réglages, quels contrôles) et un `rapport.html` (lisible dans n'importe quel navigateur).
   Le notebook affiche un lien vers ce rapport.
-- Les exports sont rangés par étape sous `~/data/garonne/`. Le notebook `0_nettoyage` (à venir) permet
+- Les exports sont rangés par étape sous `~/data/garonne/`. Le notebook `outils/nettoyage` (à venir) permet
   de faire de la place.
 
-## Étape 1 : fond à date (`notebooks/1_fond_a_date.ipynb`)
+## Étape 1 : fond à date (`1_bathymetrie/1_fond_a_date.ipynb`)
 
 Reconstitue le fond de l'estuaire tel qu'on le connaissait à une date, à partir des levés des
 hydrographes.
@@ -82,7 +86,9 @@ hydrographes.
 1. *Run → Run All Cells*.
 2. Dans le formulaire (section 4), choisir la **date cible** et, si besoin, les réglages. Les valeurs
    par défaut sont celles de NOUVEAU_bathymetrie : socle Giros, levé le plus récent avant la date,
-   carrés de 5 m, lissage sur 100 m, pas de masquage.
+   carrés de 5 m, lissage sur 100 m, pas de masquage. Le **masquage** (case à cocher, indépendante du
+   lissage) retire les carrés d'un levé secondaire dans l'emprise d'un levé prioritaire : par exemple les
+   généraux intercalés entre les lignes du chenal. Ordre de priorité : 1. souilles, 2. chenal, 3. généraux.
 3. Cliquer sur **« Calculer l'aperçu »** (une dizaine de secondes). Rien n'est encore écrit. S'affichent :
    les contrôles, les points d'attention (zones sans levé, frontières et recouvrements en alerte) et la
    carte du fond.
@@ -98,16 +104,17 @@ l'estuaire ; les frontières et recouvrements en alerte (décalage possible entr
 sont dans [fond_a_date.md](fond_a_date.md). Chaque export contient aussi une page « Comprendre les
 paramètres », avec des schémas.
 
-**À ne pas confondre** : `notebooks/etudes/etude_masquage_generaux.ipynb` est une étude ponctuelle du
+**À ne pas confondre** : `1_bathymetrie/etudes/etude_masquage_generaux.ipynb` est une étude ponctuelle du
 réglage de masquage. Elle ne produit pas de fond et ne valide pas un modèle.
 
-### Reconstruire le socle Giros
+### Étape 0 : reconstruire le socle Giros
 
-Après un nouveau téléchargement des fichiers de Giros : `preparation/construction_socle.ipynb`.
+Après un nouveau téléchargement des fichiers de Giros : `0_socle/construction_socle.ipynb`
+(*Run → Run All Cells*, quelques minutes). Si le socle manque, le notebook 1 s'arrête et le rappelle.
 Le socle est entièrement reconstruit. Les choix manuels (zone, date, exclusion d'un fichier) se font
-dans `preparation/corrections_giros.csv`, jamais dans le socle.
+dans `0_socle/corrections_giros.csv`, jamais dans le socle.
 
-## Étape 2 : maillage (`notebooks/2_maillage.ipynb`)
+## Étape 2 : maillage (`2_maillage/2_maillage.ipynb`)
 
 Construit le maillage TELEMAC d'une zone (un ou plusieurs postes, un tronçon de chenal) à partir d'un
 fond exporté à l'étape 1. Il faut avoir renseigné `GARONNE_GEOMETRIE_PARENT` dans le `.env` : c'est

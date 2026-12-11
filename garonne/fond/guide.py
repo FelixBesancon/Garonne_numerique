@@ -109,15 +109,15 @@ def _section_reglages(p, chiffres):
         ("Lissage des transitions", "oui" if p["lisser"] else "non", "#lissage"),
         ("Largeur de transition", f"{p['bande_m']:g} m" if p["lisser"] else "–", "#lissage"),
         ("Relief au-delà de", f"{p['ecart_max_m']:g} m" if p["lisser"] else "–", "#relief"),
-        ("Masquage sous l'emprise plus précise", "oui" if p["lisser"] and p.get("masquer") else "non", "#masquage"),
-        ("Rayon de masquage", f"{p['rayon_masquage_m']:g} m" if p["lisser"] and p.get("masquer") else "–", "#masquage"),
+        ("Masquage des levés secondaires", "oui" if p.get("masquer") else "non", "#masquage"),
+        ("Comblement entre lignes (emprise)", f"{p['comblement_m']:g} m" if p.get("masquer") else "–", "#masquage"),
         ("Seuil d'alerte (écart)", f"{assemblage.SEUIL_ALERTE_M:g} m", "#alertes"),
         ("Surface minimale pour une alerte", f"{assemblage.SURFACE_MIN_M2:g} m², soit {assemblage.carres_minimum(r)} carrés", "#alertes"),
         ("Distance « au contact » d'une frontière", f"{assemblage.CONTACT_M:g} m", "#frontiere"),
     ]
     corps = "".join(f'<tr><td>{escape(n)}</td><td><b>{escape(str(v))}</b></td><td><a href="{a}">voir l\'explication</a></td></tr>'
                     for n, v, a in lignes)
-    masquage_resume = (f", <b>{chiffres['carres_masques']}</b> carrés masqués" if p["lisser"] and p.get("masquer") else "")
+    masquage_resume = (f", <b>{chiffres['carres_masques']}</b> carrés masqués" if p.get("masquer") else "")
     resume = (f"<p>Résultat : <b>{chiffres['nb_carres']}</b> carrés, <b>{chiffres['nb_zones']}</b> zones, "
               f"<b>{chiffres['carres_lisses']}</b> carrés lissés, <b>{chiffres['carres_relief']}</b> laissés intacts (relief)"
               f"{masquage_resume}, "
@@ -161,7 +161,7 @@ def _section_sources(p):
     return ('<h2 id="sources">1. Les sources des levés</h2>' + schema +
             """<ul>
             <li><b>Socle Giros</b> (par défaut) : les fichiers déposés par les hydrographes sur la plateforme Giros,
-            nettoyés par <code>preparation/construction_socle.ipynb</code> (zones reconnues, copies et anciennes
+            nettoyés par <code>0_socle/construction_socle.ipynb</code> (zones reconnues, copies et anciennes
             versions écartées, corrections notées dans <code>corrections_giros.csv</code>).</li>
             <li><b>Vigie</b> : les levés envoyés au fil de l'eau dans Vigie-Bathymétrie. Choisir « Socle Giros + Vigie »
             réunit les deux ; si un même levé (même zone, même date) est dans les deux, celui de Vigie est gardé.</li>
@@ -303,14 +303,21 @@ def _section_priorite():
     c += _texte(dx + 235, 185, "(moyenne de ses sondages)", 10, "#555", "middle")
     schema = _svg(700, 235, c, "Priorité des familles")
     return ('<h2 id="priorite">5. La priorité des familles</h2>' + schema +
-            """<p>Trois familles de levés, de la plus fiable à la moins fiable :
-            <b style="color:%s">souilles</b> (S, les plus précises et les plus fréquentes, au pied des quais),
-            <b style="color:%s">chenal</b> (C, levé tous les mois environ) et
-            <b style="color:%s">généraux</b> (G, grandes feuilles levées tous les 2 à 5 ans).
-            <b>Dans chaque carré</b>, on garde seulement la famille la plus fiable qui y a des sondages.</p>
+            """<p>Trois familles de levés, dans l'<b>ordre de priorité</b> :</p>
+            <table><thead><tr><th>Rang</th><th>Famille</th><th>Pourquoi ce rang</th></tr></thead><tbody>
+            <tr><td>1</td><td><b style="color:%s">souilles</b> (S)</td><td>levées le plus souvent (souvent plusieurs fois par an),
+            lignes serrées, au pied des quais où le fond change vite (dragages, envasement)</td></tr>
+            <tr><td>2</td><td><b style="color:%s">chenal</b> (C)</td><td>levé régulièrement pour la navigation (environ tous les mois),
+            lignes d'environ 10 à 25 m</td></tr>
+            <tr><td>3</td><td><b style="color:%s">généraux</b> (G)</td><td>grandes feuilles levées rarement (tous les 2 à 5 ans),
+            lignes espacées de 18 à 40 m</td></tr></tbody></table>
+            <p>Quand deux levés couvrent le même endroit, celui de rang le plus petit est le <b>levé prioritaire</b>,
+            l'autre le <b>levé secondaire</b>. Ce n'est pas la précision du sondeur (souvent le même) : c'est un ordre de
+            confiance, fondé sur la fréquence des levés, la densité des lignes et l'âge des données.
+            <b>Dans chaque carré</b>, on garde seulement la famille prioritaire qui y a des sondages.</p>
             <p class="note">⚠️ La règle s'applique <b>carré par carré</b>, pas zone par zone : un carré de généraux situé dans
-            le chenal, mais où le chenal n'a aucun sondage, reste un carré de généraux (voir le cas 3 de la section suivante).
-            Le <b>masquage</b> (section 7bis) permet d'écarter ces carrés quand ils sont trop proches d'un levé plus fiable.</p>"""
+            le chenal, mais où le chenal n'a aucun sondage (entre deux lignes), reste un carré de généraux (voir le cas 3 de
+            la section suivante). Le <b>masquage</b> (section 7bis) retire ces carrés dans toute l'emprise du levé prioritaire.</p>"""
             % (S, C, G))
 
 
@@ -367,8 +374,7 @@ def _section_frontiere(p, chiffres):
             des lignes espacées de 18 à 40 m, le chenal a un point tous les 10 m : ils ne tombent presque jamais dans le
             même carré. Sur la carte, les deux zones se superposent ; pour le calcul, ce sont des <b>voisins</b>, donc une
             frontière. Conséquence : dans le chenal, des carrés de généraux plus anciens restent intercalés entre les carrés
-            du chenal, juste lissés. Le <b>masquage</b> (optionnel, section 7bis) les écarte complètement au lieu de les
-            lisser, quand ils sont trop proches du chenal.</li></ol>""")
+            du chenal, juste lissés. Le <b>masquage</b> (optionnel, section 7bis) les retire dans toute l'emprise du chenal.</li></ol>""")
 
 
 def _coupe_lissage(p):
@@ -377,14 +383,14 @@ def _coupe_lissage(p):
     marche = round(min(0.4, seuil * 0.5), 2)
     l_m = bande * 1.5
     x0, x1 = 60, 720
-    X = lambda d: x0 + (d + l_m * 0.35) / (l_m * 1.35) * (x1 - x0)          # d < 0 : côté plus fiable
+    X = lambda d: x0 + (d + l_m * 0.35) / (l_m * 1.35) * (x1 - x0)          # d < 0 : côté prioritaire
     z_fiable, z_autre = 6.0, 6.0 + marche
     Z = lambda z: 80 + (z - z_fiable) / marche * 90                           # la marche occupe 90 px
     c = _texte(x0, 18, "Coupe en travers d'une frontière : une petite marche", 13, ENCRE, gras=True)
     c += _rect(x0, 30, X(0) - x0, 190, C, opacite=.08)
-    c += _texte((x0 + X(0)) / 2, 46, "levé plus fiable (jamais modifié)", 11, C, "middle", True)
+    c += _texte((x0 + X(0)) / 2, 46, "levé prioritaire (jamais modifié)", 11, C, "middle", True)
     c += _rect(X(0), 30, X(bande) - X(0), 190, "#f6d7a7", opacite=.35)
-    c += _texte((X(0) + X(bande)) / 2, 46, "levé moins fiable : carrés corrigés", 11, "#a0522d", "middle", True)
+    c += _texte((X(0) + X(bande)) / 2, 46, "levé secondaire : carrés corrigés", 11, "#a0522d", "middle", True)
     c += _ligne(X(0), 30, X(0), 220, ROUGE, 2) + _texte(X(0), 236, "frontière", 11, ROUGE, "middle", True)
     c += _ligne(x0, Z(z_fiable), X(0), Z(z_fiable), C, 3)
     c += _ligne(X(0), Z(z_autre), x1, Z(z_autre), GRIS, 2.5, "6 4") + _ligne(X(0), Z(z_fiable), X(0), Z(z_autre), GRIS, 2.5, "6 4")
@@ -399,46 +405,68 @@ def _coupe_lissage(p):
     return _svg(740, 262, c, "Coupe du lissage")
 
 
-def _coupe_masquage(p):
-    """Coupe en travers d'une frontière avec masquage : les carrés trop proches sont supprimés, pas seulement lissés."""
-    bande, rayon = p["bande_m"], p["rayon_masquage_m"]
-    l_m = bande * 1.3
-    x0, x1 = 60, 720
-    X = lambda d: x0 + (d + l_m * 0.25) / (l_m * 1.25) * (x1 - x0)
-    y0, y1 = 40, 190
-    c = _texte(x0, 18, "Coupe en travers d'une frontière : avec masquage", 13, ENCRE, gras=True)
-    c += _rect(x0, y0, X(0) - x0, y1 - y0, C, opacite=.08)
-    c += _texte((x0 + X(0)) / 2, y0 + 16, "levé plus fiable (jamais modifié)", 11, C, "middle", True)
-    c += _rect(X(0), y0, X(rayon) - X(0), y1 - y0, "#e2e2e2", opacite=.9)
-    for gx in np.arange(X(0), X(rayon), 9):                 # hachures : « rien ici, supprimé »
-        c += _ligne(gx, y0, min(gx + 9, X(rayon)), y1, "#aaa", 1)
-    c += _texte((X(0) + X(rayon)) / 2, y0 + 16, "masqué : carrés supprimés", 11, "#666", "middle", True)
-    c += _rect(X(rayon), y0, X(bande) - X(rayon), y1 - y0, "#f6d7a7", opacite=.35)
-    c += _texte((X(rayon) + X(bande)) / 2, y0 + 16, "lissé (section 7)", 11, "#a0522d", "middle", True)
-    c += _ligne(X(0), y0, X(0), y1 + 10, ROUGE, 2) + _texte(X(0), y1 + 26, "frontière", 11, ROUGE, "middle", True)
-    c += _cote(X(0), X(rayon), y1 + 46, f"rayon de masquage : {rayon:g} m")
-    c += _cote(X(0), X(bande), y1 + 66, f"largeur de transition : {bande:g} m")
-    c += _texte(x1 - 4, y0 + 36, "au-delà de la bande : rien ne change", 11, "#777", "end")
-    return _svg(740, y1 + 82, c, "Coupe du masquage")
+def _vue_masquage(p):
+    """Vue de dessus : les lignes d'un levé prioritaire, son emprise (trous comblés), les carrés secondaires retirés."""
+    comb = p["comblement_m"]
+    k = 6                                    # pixels par mètre (le schéma couvre 110 m × 50 m)
+    x0, y0 = 30, 40
+    c = _texte(x0, 18, "Vue de dessus : emprise d'un levé prioritaire et masquage", 13, ENCRE, gras=True)
+    lignes_y = [7.5, 27.5, 47.5]             # trois lignes de sondage du chenal (m), espacées de 20 m
+    larg, haut = 110, 55
+    comble = 20 <= 2 * comb                  # trous de 20 m comblés si 20 m <= 2 × comblement
+    if comble:
+        c += _rect(x0 + 15 * k, y0 + (lignes_y[0] - 2.5) * k, 70 * k, (lignes_y[-1] - lignes_y[0] + 5) * k, C, opacite=.10)
+    for yl in lignes_y:
+        c += _rect(x0 + 15 * k, y0 + (yl - 2.5) * k, 70 * k, 5 * k, C, opacite=.12)
+    for gx in np.arange(2.5, larg, 10):      # carrés de généraux (un carré de 5 m tous les 10 m)
+        for gy in np.arange(2.5, haut, 10):
+            px, py = x0 + gx * k, y0 + gy * k
+            dedans = comble and 15 <= gx <= 85 and lignes_y[0] - 2.5 <= gy <= lignes_y[-1] + 2.5
+            sur_ligne = 15 <= gx <= 85 and any(abs(gy - yl) < 2.5 for yl in lignes_y)
+            if sur_ligne:
+                continue                     # même carré qu'un sondage du chenal : le chenal l'emporte déjà
+            c += _rect(px - 7, py - 7, 14, 14, G, opacite=.25 if dedans else 1)
+            if dedans:
+                c += _ligne(px - 8, py - 8, px + 8, py + 8, ROUGE, 2) + _ligne(px - 8, py + 8, px + 8, py - 8, ROUGE, 2)
+    for yl in lignes_y:                      # les sondages du chenal, en lignes
+        for gx in np.arange(17.5, 85, 5):
+            c += _point(x0 + gx * k, y0 + yl * k, C, 4)
+    if comble:
+        c += (f'<rect x="{x0 + 15 * k:.0f}" y="{y0 + (lignes_y[0] - 2.5) * k:.0f}" width="{70 * k:.0f}" '
+              f'height="{(lignes_y[-1] - lignes_y[0] + 5) * k:.0f}" fill="none" stroke="{ROUGE}" stroke-width="2" stroke-dasharray="7 4"/>')
+    yl = y0 + haut * k + 24
+    c += _point(x0 + 6, yl, C, 5) + _texte(x0 + 16, yl + 4, "sondages du chenal (levé prioritaire)", 11, "#333")
+    c += _rect(x0 + 270, yl - 7, 14, 14, G) + _texte(x0 + 290, yl + 4, "carré de généraux gardé", 11, "#333")
+    c += _ligne(x0 + 470, yl - 7, x0 + 484, yl + 7, ROUGE, 2) + _ligne(x0 + 470, yl + 7, x0 + 484, yl - 7, ROUGE, 2)
+    c += _texte(x0 + 490, yl + 4, "carré de généraux retiré", 11, "#333")
+    c += _texte(x0, yl + 26, (f"tiretés : emprise du chenal. Lignes espacées de 20 m : trous comblés, car 20 m ≤ 2 × {comb:g} m"
+                              if comble else f"lignes espacées de 20 m > 2 × {comb:g} m : trous non comblés, emprise = les lignes"),
+                11, ROUGE if comble else "#555")
+    return _svg(740, yl + 40, c, "Vue de dessus du masquage")
 
 
 def _section_masquage(p, chiffres):
-    if not p["lisser"] or not p.get("masquer"):
-        return ('<h2 id="masquage">7bis. Le masquage des levés moins fiables</h2>'
-                '<p><b>Désactivé pour cet assemblage</b> : les carrés proches d\'un levé plus fiable sont seulement '
-                'lissés (section 7), jamais supprimés.</p>')
-    return ('<h2 id="masquage">7bis. Le masquage des levés moins fiables</h2>' + _coupe_masquage(p) +
-            f"""<p>Dans une zone de recouvrement (ex. généraux sous le chenal, cas 3 de la section 6), un carré moins
-            fiable très proche d'un carré plus fiable n'apporte rien de plus : il est <b>écarté du résultat</b> plutôt
-            que seulement lissé, sur un <b>rayon de masquage</b> de <span class="val">{p['rayon_masquage_m']:g} m</span>.
-            Entre ce rayon et la largeur de transition (<span class="val">{p['bande_m']:g} m</span>), les carrés
-            restants sont lissés normalement (section 7).</p>
-            <ul><li>Comme le lissage, le masquage ne s'applique jamais aux bords des <b>souilles</b> : leur bord est un
-            vrai relief (fosse draguée), jamais remplacé par un levé voisin.</li>
-            <li>Contrairement au seuil de relief (section 8), le masquage ne regarde pas l'écart de profondeur : c'est
-            une question de <b>proximité</b> (le levé plus fiable couvre déjà cet endroit), pas de différence de cote.</li>
-            </ul>
-            <p>Cet assemblage : <b class="val">{chiffres['carres_masques']}</b> carrés masqués.</p>""")
+    titre = '<h2 id="masquage">7bis. Le masquage des levés secondaires</h2>'
+    explication = f"""<p>Le masquage applique une règle simple : <b>là où un levé prioritaire passe, seul lui décrit le fond</b>.
+            Tout carré d'un levé secondaire situé dans l'<b>emprise</b> d'un levé prioritaire est retiré du résultat
+            (généraux sous le chenal ou sous une souille, chenal sous une souille).</p>
+            <ul><li><b>Emprise d'un levé</b> : la zone qu'il couvre, trous entre ses lignes de sondage compris. On élargit
+            chaque carré du levé de <span class="val">{p['comblement_m']:g} m</span> (le <b>comblement entre lignes</b>),
+            puis on resserre le tout d'autant : les trous de moins de {2 * p['comblement_m']:g} m entre deux lignes sont
+            comblés, et l'emprise ne déborde pas vers l'extérieur.</li>
+            <li>Les <b>souilles</b> servent de référence comme les autres familles : des généraux ou du chenal posés sur
+            une souille sont retirés.</li>
+            <li>Le masquage est <b>indépendant du lissage</b>. Il passe d'abord ; si le lissage est activé, il adoucit
+            ensuite la vraie frontière, au bord de l'emprise (section 7).</li>
+            <li>Il ne regarde pas l'écart de profondeur : c'est une question de <b>couverture</b> (le levé prioritaire
+            couvre déjà cet endroit), pas de différence de cote.</li></ul>"""
+    if not p.get("masquer"):
+        return (titre + '<p><b>Désactivé pour cet assemblage</b> : les carrés des levés secondaires restent intercalés '
+                'entre les lignes des levés prioritaires (et sont lissés si le lissage est activé).</p>'
+                + _vue_masquage({**p, "comblement_m": p.get("comblement_m", 25.0)}) + explication)
+    return (titre + _vue_masquage(p) + explication +
+            f"""<p>Cet assemblage : <b class="val">{chiffres['carres_masques']}</b> carrés masqués (détail par levé :
+            <code>masquage.csv</code> et rapport d'assemblage).</p>""")
 
 
 def _coupe_relief(p):
@@ -453,7 +481,7 @@ def _coupe_relief(p):
     Z = lambda z: 70 + (z - z_d) / (z_chenal - z_d + 0.5) * 150
     c = _texte(x0, 18, "Coupe transversale du lit (de rive à rive)", 13, ENCRE, gras=True)
     c += _rect(X(0), 30, X(larg_chenal) - X(0), 200, C, opacite=.08)
-    c += _texte(X(larg_chenal / 2), 46, "chenal (plus fiable, jamais modifié)", 11, C, "middle", True)
+    c += _texte(X(larg_chenal / 2), 46, "chenal (prioritaire, jamais modifié)", 11, C, "middle", True)
     c += _texte(X(gauche / 2), 46, "généraux", 11, G, "middle", True) + _texte(X(larg_chenal - gauche / 2), 46, "généraux", 11, G, "middle", True)
     # chenal
     c += _ligne(X(0), Z(z_chenal), X(larg_chenal), Z(z_chenal), C, 3)
@@ -496,10 +524,10 @@ def _section_lissage(p, chiffres):
     return ('<h2 id="lissage">7. Le lissage des transitions</h2>' + _coupe_lissage(p) + poids +
             f"""<p>Deux levés d'âges différents ne donnent pas exactement la même profondeur au même endroit : au raccord apparaît
             une « marche ». Le lissage l'adoucit <b>sur une bande de <span class="val">{bande:g} m</span></b> (la <b>largeur de
-            transition</b>), <b>du côté du levé le moins fiable seulement</b> :</p>
-            <ul><li>au contact de la frontière, le carré prend la profondeur du levé plus fiable (poids 100 %) ;</li>
+            transition</b>), <b>du côté du levé secondaire seulement</b> :</p>
+            <ul><li>au contact de la frontière, le carré prend la profondeur du levé prioritaire (poids 100 %) ;</li>
             <li>la correction diminue régulièrement jusqu'à 0 au bord de la bande ;</li>
-            <li>la profondeur « d'en face » est la moyenne des {assemblage.NB_VOISINS} carrés plus fiables les plus proches ;</li>
+            <li>la profondeur « d'en face » est la moyenne des {assemblage.NB_VOISINS} carrés prioritaires les plus proches ;</li>
             <li>les bords des <b>souilles</b> ne sont jamais lissés : ce sont des fosses draguées, leur bord est un vrai relief.</li></ul>
             <p>Cet assemblage : <b class="val">{chiffres['carres_lisses']}</b> carrés lissés, correction maximale
             <b class="val">{chiffres['dz_max']}</b>. Plus la largeur est grande, plus la transition est douce, mais plus de
@@ -568,7 +596,7 @@ def _section_alertes(p, paires):
             <li><b>Écart max</b> : le plus grand écart rencontré, souvent un talus ou un sondage isolé.</li>
             <li><b>Surface minimale</b> : une comparaison n'est jugée que si elle porte sur au moins
             <span class="val">{assemblage.SURFACE_MIN_M2:g} m²</span> ; en dessous, la ligne est <b>grisée</b> dans les rapports.</li>
-            <li><b>Familles</b> : S = souille, C = chenal, G = généraux, la plus fiable en premier (« C ↔ G »).</li></ul>
+            <li><b>Familles</b> : S = souille, C = chenal, G = généraux, la famille prioritaire en premier (« C ↔ G »).</li></ul>
             <p>Une alerte <b>ne bloque rien</b> : elle signale un raccord à regarder. Un écart régulier entre deux levés
             récents fait penser à un <b>décalage de référence</b> (section 10) ; entre levés d'âges très différents, plutôt à
             l'<b>évolution des fonds</b> (envasement, dragage).</p>""" + exemple)
@@ -609,7 +637,10 @@ def _section_lexique():
         ("Zone", "le secteur couvert par un levé : une passe du chenal, une souille, une feuille de généraux."),
         ("Feuille (GXF00 à GXF12)", "un grand cadre rectangulaire des généraux, orienté le long de l'estuaire ; "
                                      "les feuilles voisines se chevauchent un peu (ou pas : GXF08C comble un vide)."),
-        ("Famille", "souilles (S), chenal (C) ou généraux (G), de la plus fiable à la moins fiable."),
+        ("Famille", "souilles (S), chenal (C) ou généraux (G), dans l'ordre de priorité (1 souilles, 2 chenal, 3 généraux)."),
+        ("Levé prioritaire / secondaire", "quand deux levés couvrent le même endroit, le prioritaire est celui de la "
+                                          "famille de plus petit rang (section 5), l'autre est le secondaire."),
+        ("Emprise d'un levé", "la zone qu'il couvre, trous entre ses lignes de sondage compris (section 7bis)."),
         ("Carré", "une case de la grille ; il n'existe que s'il contient au moins un sondage."),
         ("Frontière / recouvrement", "carrés voisins de deux levés / mêmes carrés mesurés par deux levés (section 6)."),
         ("Zéro d'étiage", "la référence des profondeurs, propre à chaque station marégraphique (section 10)."),
@@ -631,7 +662,7 @@ def page(parametres: dict, sel: pd.DataFrame, grille: pd.DataFrame,
     nb_alertes = (int(frontieres["alerte"].sum()) if not frontieres.empty else 0) + \
                  (int(paires["alerte"].sum()) if not paires.empty else 0)
     fmt = lambda n: f"{int(n):,}".replace(",", " ")
-    carres_masques = int(frontieres["carres_masques"].sum()) if not frontieres.empty and "carres_masques" in frontieres else 0
+    carres_masques = int(parametres.get("carres_masques", 0))
     chiffres = dict(
         nb_carres=fmt(len(grille)), nb_zones=fmt((sel["statut"] != selection.ABSENT).sum()),
         carres_lisses=fmt(lisse.sum()), carres_relief=fmt((concernes & ~lisse.reindex(grille.index, fill_value=False)).sum()),

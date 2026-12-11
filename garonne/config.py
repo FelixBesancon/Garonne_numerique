@@ -11,7 +11,7 @@ Variables reconnues (toutes facultatives) :
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie (JSON) | ~/.secrets/vigie-jupyter-storage.json |
 | GARONNE_SOCLE | socle des levés Giros (étape 1, lecture seule) | ~/data/socle |
 | GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
-| GARONNE_GIROS_BRUT | fichiers bruts de Giros (preparation/construction_socle) | ~/data/giros_brut |
+| GARONNE_GIROS_BRUT | fichiers bruts de Giros (0_socle/construction_socle) | ~/data/giros_brut |
 | GARONNE_GEOMETRIE_PARENT | géométrie du modèle parent Gironde XL (étape 2) | ~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf |
 | GARONNE_JETON_GITLAB | jeton GitLab (scopes read_api, read_repository) | aucun |
 | GARONNE_TELEMAC | dossier d'installation de TELEMAC (HOMETEL) | /usr/local/gpmb/telemac_mascaret |
@@ -24,14 +24,15 @@ from pathlib import Path
 RACINE_PROJET = Path(__file__).resolve().parent.parent
 FICHIER_ENV = RACINE_PROJET / ".env"
 
-# Noms des dossiers d'export, un par étape du parcours (voir ARCHITECTURE.md, section 3.2)
+# Noms des dossiers d'export, un par étape du parcours : les mêmes que les dossiers des notebooks
+# (11/12/2026 ; avant : 1_fonds, 2_maillages, 4_modeles, 5_validations). Voir ARCHITECTURE.md, section 3.2.
 ETAPES = {
-    "fonds": "1_fonds",
-    "maillages": "2_maillages",
+    "fonds": "1_bathymetrie",
+    "maillages": "2_maillage",
     "forcages": "3_forcages",
-    "essais": "4_modeles/essais",
-    "lisos": "4_modeles/lisos",
-    "validations": "5_validations",
+    "essais": "4_modelisation/essais",
+    "lisos": "4_modelisation/lisos",
+    "validations": "5_validation",
     "cache": "cache",
 }
 

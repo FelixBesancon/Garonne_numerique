@@ -3,7 +3,7 @@ socle.py – Lecture d'un socle (base Parquet de levés), en LECTURE SEULE.
 
 Le socle apporte ce que Vigie n'a pas encore : les généraux (GXF) et l'historique.
 Deux socles existent (voir config.py) :
-- config.DOSSIER_SOCLE        : le socle construit depuis Giros (preparation/construction_socle.ipynb)
+- config.DOSSIER_SOCLE        : le socle construit depuis Giros (0_socle/construction_socle.ipynb)
 - config.DOSSIER_SOCLE_ANCIEN : l'ancien socle, gardé pour comparaison
 Les deux ont la même organisation, lue par les mêmes fonctions.
 

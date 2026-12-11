@@ -7,7 +7,7 @@ chaine.py : de la zone choisie au maillage TELEMAC exporté (étape 2).
         -> triangulation, fond aux nœuds, conditions aux limites  : calculer()   (rien n'est écrit)
         -> contrôles, puis export                                 : exporter()
 
-Un export est rangé dans ~/data/garonne/2_maillages/<zone>_<préréglage>_<id>/ :
+Un export est rangé dans ~/data/garonne/2_maillage/<zone>_<préréglage>_<id>/ :
     geometrie.slf        maillage et fond (BOTTOM, cote IGN69) : le fichier de géométrie de TELEMAC
     conditions.cli       conditions aux limites : rives (2 2 2), sections amont et aval (5 6 6)
     controle_fond.slf    pour QGIS ou BlueKenue : profondeur ZH, distance au sondage, origine du fond,

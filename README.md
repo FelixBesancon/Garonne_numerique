@@ -9,6 +9,8 @@ Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GP
 > Les autres notebooks du parcours arrivent étape par étape.
 > Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
 > [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
+>
+> **Première fois ? Commencer par [DEMARRAGE.md](DEMARRAGE.md)** : installation pas à pas et ordre des notebooks.
 
 ## À quoi ça sert
 
@@ -36,7 +38,7 @@ sur quatre marées.
 | 4 | `4_modelisation` | un maillage et des forçages | un modèle d'essai ou un dépôt Lisos |
 | 4.1 | `4.1_modelisation_navire` | idem, plus un scénario navire | idem, avec la trace du navire à quai |
 | 5 | `5_validation` | les résultats d'un modèle d'essai | un rapport de validation (HTML unique) |
-| 0 | `0_nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
+| 0 | `outils/nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
 
 Chaque notebook montre un aperçu et des contrôles avant d'exporter, puis donne un lien vers le
 rapport de ce qu'il a produit.
@@ -55,9 +57,9 @@ Les exports ne sont jamais dans le dépôt. Ils sont rangés sous `~/data/garonn
 
 ```
 ~/data/garonne/
-├── 1_fonds/  2_maillages/  3_forcages/
-├── 4_modeles/essais/  4_modeles/lisos/
-├── 5_validations/
+├── 1_bathymetrie/  2_maillage/  3_forcages/
+├── 4_modelisation/essais/  4_modelisation/lisos/
+├── 5_validation/
 └── cache/
 ```
 
@@ -68,14 +70,18 @@ réglages) et un `rapport.html` (lisible sans Jupyter).
 
 ```
 garonne-numerique/
-├── README.md, ARCHITECTURE.md
-├── docs/            guide utilisateur, conventions, historique
-├── notebooks/       le parcours (0 à 5) et les notebooks d'étude
+├── README.md, DEMARRAGE.md, ARCHITECTURE.md
+├── 0_socle/         construction du socle des levés Giros (à refaire après chaque téléchargement)
+├── 1_bathymetrie/   1_fond_a_date : le fond à une date (+ etudes/ : études ponctuelles)
+├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
+├── 3_forcages/      à venir : conditions aux limites, recalage SHOM, vent
+├── 4_modelisation/  à venir : modèle d'essai et dépôt Lisos (avec ou sans navire)
+├── 5_validation/    à venir : validation d'une simulation contre les marégraphes SHOM
+├── outils/          nettoyage des exports, scripts de contrôle
+├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)
-├── referentiels/    zones, marégraphes, références verticales, domaines
+├── referentiels/    zones des levés, bibliothèque de domaines
 ├── gabarits/        modèles de fichiers TELEMAC et Lisos
-├── preparation/     construction du socle bathymétrique
-├── outils/          scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
 └── tests/           tests unitaires et tests de non-régression (NOUVEAU_bathymetrie, modèle Ambès)
 ```
 

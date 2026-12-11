@@ -57,7 +57,7 @@ def _classe_comparaison(ligne) -> str:
 
 
 def _legende_tableau(parametres: dict) -> str:
-    return (f'<p class="legende"><b>Familles</b> : S = souille, C = chenal, G = généraux, la plus fiable en premier '
+    return (f'<p class="legende"><b>Familles</b> : S = souille, C = chenal, G = généraux, la famille prioritaire en premier '
             f'(« C ↔ G » : chenal et généraux).'
             f'<span class="pastille" style="background:#fff3cd"></span>alerte'
             f'<span class="pastille" style="background:#f4f4f4"></span>moins de {_seuil_surface(parametres)} : '
@@ -114,15 +114,15 @@ def _seuil_surface(parametres: dict) -> str:
 
 def _en_tete(parametres: dict) -> str:
     r = parametres["resolution_m"]
-    masquage = (", masquage rayon " + format(parametres["rayon_masquage_m"], "g") + " m"
-                if parametres["lisser"] and parametres.get("masquer") else "")
+    masquage = (f"oui, comblement {parametres['comblement_m']:g} m" if parametres.get("masquer") else "non")
     return (f"<p><b>Date cible :</b> {pd.Timestamp(parametres['date_cible']):%d/%m/%Y} &nbsp;|&nbsp; "
             f"<b>Sources :</b> {escape(catalogue.LIBELLES_SOURCES.get(parametres.get('sources'), 'Socle + Vigie (ancien réglage)'))} &nbsp;|&nbsp; "
             + (f"<span style='color:#b00'>(indisponible : {escape(', '.join(parametres['sources_indisponibles']))})"
                "</span> &nbsp;|&nbsp; " if parametres.get("sources_indisponibles") else "")
             + f"<b>Mode de sélection :</b> {escape(parametres['mode'])} &nbsp;|&nbsp; "
             f"<b>Carrés :</b> {r:g} m × {r:g} m ({_formater(r * r)} m²) &nbsp;|&nbsp; "
-            f"<b>Lissage :</b> {'oui, bande ' + format(parametres['bande_m'], 'g') + ' m' + masquage if parametres['lisser'] else 'non'}</p>")
+            f"<b>Masquage :</b> {masquage} &nbsp;|&nbsp; "
+            f"<b>Lissage :</b> {'oui, bande ' + format(parametres['bande_m'], 'g') + ' m' if parametres['lisser'] else 'non'}</p>")
 
 
 def rapport_selection(sel: pd.DataFrame, parametres: dict) -> str:
@@ -147,7 +147,28 @@ def rapport_selection(sel: pd.DataFrame, parametres: dict) -> str:
     return _page("Rapport de sélection des levés", _en_tete(parametres) + boites + explication + "".join(sections))
 
 
-def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict) -> str:
+def _section_masquage(masquage, parametres: dict, numero: int) -> str:
+    titre = f"<h2>{numero}. Masquage des levés secondaires</h2>"
+    if not parametres.get("masquer"):
+        return titre + ("<p>Masquage désactivé : les carrés des levés secondaires (ex. généraux) restent intercalés "
+                        "entre les lignes des levés prioritaires (ex. chenal).</p>")
+    total = int(masquage["carres_masques"].sum()) if masquage is not None and not masquage.empty else 0
+    note = f"""<div class="note">
+      Ordre de priorité des familles : <b>1. souilles</b>, <b>2. chenal</b>, <b>3. généraux</b>. Là où un levé
+      prioritaire passe, seul lui décrit le fond : les carrés d'un levé secondaire situés dans son <b>emprise</b>
+      (la zone qu'il couvre, trous entre ses lignes de moins de {2 * parametres['comblement_m']:g} m comblés) sont retirés.
+      Indépendant du lissage. Explication et schéma : <a href="guide_parametres.html#masquage">guide des paramètres</a>.<br>
+      <b>{_formater(total)} carrés retirés.</b></div>"""
+    if not total:
+        return titre + note
+    tableau = masquage.assign(familles=assemblage.sigle_familles(masquage["famille_prioritaire"], masquage["famille"]))
+    return titre + note + _tableau(tableau, {"familles": "Familles", "zone_prioritaire": "Levé prioritaire",
+                                             "zone_projet": "Levé secondaire (carrés retirés)",
+                                             "carres_masques": "Carrés retirés"}, numeriques=("carres_masques",))
+
+
+def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
+                       masquage: pd.DataFrame | None = None) -> str:
     z = grille["z"]
     repartition = (grille["famille"].value_counts().rename_axis("famille").reset_index(name="carres")
                    .assign(part=lambda d: (100 * d["carres"] / len(grille)).round(1).astype(str) + " %"))
@@ -157,7 +178,7 @@ def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: p
 
     contenu = [_en_tete(parametres), boites, """<div class="note">
       Pour chaque carré de la grille, la profondeur retenue est la moyenne des sondages de la famille
-      la plus fiable présente (souilles &gt; chenal &gt; généraux). Seuls les carrés contenant au moins
+      prioritaire présente (1. souilles, 2. chenal, 3. généraux). Seuls les carrés contenant au moins
       un sondage existent : il n'y a pas d'interpolation entre les sondages.</div>"""]
 
     contenu.append("<h2>1. Cotes</h2>" + _tableau(pd.DataFrame([
@@ -171,49 +192,49 @@ def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: p
     contenu.append("<h2>2. Répartition par famille</h2>" + _tableau(
         repartition, {"famille": "Famille", "carres": "Carrés", "part": "Part"}, numeriques=("carres", "part")))
 
-    contenu.append("<h2>3. Lissage des transitions</h2>")
+    # Sections numérotées au fil de l'eau (le lissage ajoute deux sections)
+    numero = 3
+    contenu.append(_section_masquage(masquage, parametres, numero))
+    numero += 1
+    contenu.append(f"<h2>{numero}. Lissage des transitions</h2>")
+    numero += 1
     if not parametres["lisser"] or frontieres.empty:
         contenu.append("<p>Aucun lissage appliqué.</p>")
     else:
-        masquer = bool(parametres.get("masquer"))
         lisses = int(grille["lisse"].sum())
-        masques = int(frontieres["carres_masques"].sum())
         relief = int(frontieres["carres_relief"].sum())
-        masquage_note = (f"<br><b>{_formater(masques)} carrés masqués</b> : levé moins fiable écarté du résultat "
-                          f"à moins de {parametres['rayon_masquage_m']:g} m d'un levé plus fiable "
-                          f"(« seuls les levés les plus précis sont pris en compte » dans la zone de recouvrement)."
-                          if masquer else "")
         contenu.append(f"""<div class="note">
-          Le long des frontières entre un levé et un levé plus fiable, les petites marches sont adoucies
-          sur {parametres['bande_m']:g} m. Les marches de plus de {parametres['ecart_max_m']:g} m sont considérées
-          comme du vrai relief (berges, talus) et laissées intactes. Les bords des souilles (fosses
-          draguées au pied des quais) ne sont jamais lissés, ni masqués.<br>
+          Le long des frontières entre un levé secondaire et un levé prioritaire, les petites marches sont adoucies
+          sur {parametres['bande_m']:g} m, du côté du levé secondaire. Les marches de plus de {parametres['ecart_max_m']:g} m
+          sont considérées comme du vrai relief (berges, talus) et laissées intactes. Les bords des souilles (fosses
+          draguées au pied des quais) ne sont jamais lissés.<br>
           <b>{_formater(lisses)} carrés lissés</b> (correction max {grille['dz'].abs().max():.2f} m) –
-          <b>{_formater(relief)} carrés gardés intacts</b> (relief).{masquage_note}</div>""")
+          <b>{_formater(relief)} carrés gardés intacts</b> (relief).</div>""")
         alertes = frontieres[frontieres["alerte"]]
-        contenu.append(f"<h2>4. Frontières en alerte ({len(alertes)})</h2>")
+        contenu.append(f"<h2>{numero}. Frontières en alerte ({len(alertes)})</h2>")
+        numero += 1
         contenu.append(f"""<p>Marche médiane au contact supérieure à {assemblage.SEUIL_ALERTE_M:g} m tout le long de la
           frontière (mesurée sur au moins {_seuil_surface(parametres)}) : plus probablement un décalage de
           référence entre les deux levés (MCN / RTK…) qu'une évolution des fonds. <b>À signaler.</b></p>"""
                        if len(alertes) else "<p>Aucune.</p>")
-        colonnes = {"familles": "Familles", "zone_projet": "Zone modifiée", "zone_voisine": "Zone plus fiable",
+        colonnes = {"familles": "Familles", "zone_projet": "Levé secondaire (modifié)", "zone_voisine": "Levé prioritaire",
                     "ecart_contact_median": "Marche médiane (m)", "carres_contact": "Carrés au contact",
                     "surface_contact_m2": "Surface au contact (m²)",
-                    "carres_lisses": "Carrés lissés", "carres_masques": "Carrés masqués",
+                    "carres_lisses": "Carrés lissés",
                     "carres_relief": "Carrés relief", "dz_max": "Correction max (m)"}
         numeriques = tuple(list(colonnes)[3:])
         if len(alertes):
             contenu.append(_tableau(alertes, colonnes, numeriques=numeriques, classe_ligne=lambda l: "alerte",
                                     decimales=("ecart_contact_median", "dz_max")))
-        contenu.append("<h2>5. Toutes les frontières</h2>"
+        contenu.append(f"<h2>{numero}. Toutes les frontières</h2>"
                        "<p>Triées par fiabilité : d'abord les frontières mesurées sur une surface suffisante, "
                        "par marche décroissante, puis les autres (grisées).</p>"
                        + _tableau(frontieres, colonnes, numeriques=numeriques, classe_ligne=_classe_comparaison,
                                   decimales=("ecart_contact_median", "dz_max"))
                        + _legende_tableau(parametres))
 
-    # Correction du 10/12/2026 : numéro calculé (4 sans lissage, 6 avec), au lieu de 6 en dur
-    numero = 6 if (parametres["lisser"] and not frontieres.empty) else 4
+        numero += 1
+    # Correction du 10/12/2026 : numéro calculé au lieu de 6 en dur (sautait 4 et 5 sans lissage)
     contenu.append(_section_recouvrements(paires, parametres, numero))
     return _page("Rapport d'assemblage bathymétrique", "".join(contenu))
 
@@ -225,7 +246,7 @@ def _section_recouvrements(paires: pd.DataFrame, parametres: dict, numero: int =
         return titre + "<p>Aucun levé ne se superpose à un autre.</p>"
     note = f"""<div class="note">
       Là où deux levés ont mesuré au <b>même endroit</b>, on compare leurs profondeurs.
-      La <b>référence</b> est le levé le plus fiable (ou, à famille égale, le plus récent).
+      La <b>référence</b> est le levé prioritaire (ou, à famille égale, le plus récent).
       <b>Écart = profondeur de la référence − profondeur de l'autre levé</b> :
       positif = la référence est plus profonde (ex. dragage depuis), négatif = moins profonde (ex. envasement).<br>
       Alerte si l'écart médian dépasse {assemblage.SEUIL_ALERTE_M:g} m sur une surface commune d'au moins
@@ -287,12 +308,13 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
     rapports = [("guide_parametres.html", "📘 Comprendre les paramètres : schémas et explications, avec les valeurs de cet assemblage"),
                 ("carte_emprises.html", "Carte interactive des levés utilisés, des recouvrements et des alertes"),
                 ("rapport_selection.html", "Le levé retenu pour chaque zone, et pourquoi"),
-                ("rapport_assemblage.html", "La bathymétrie produite : cotes, répartition, lissage, frontières, recouvrements")]
+                ("rapport_assemblage.html", "La bathymétrie produite : cotes, répartition, masquage, lissage, frontières, recouvrements")]
     fichiers = [("bathy_globale.xyz", "Résultat « X Y Z » (QGIS, Civil 3D, TELEMAC…)"),
                 ("bathy_globale.parquet", "Résultat au format Parquet (Python, DuckDB)"),
                 ("selection.csv", "Sélection au format tableur"),
                 ("frontieres.csv", "Bilan des frontières au format tableur"),
                 ("recouvrements.csv", "Recouvrements entre levés au format tableur"),
+                ("masquage.csv", "Carrés retirés par le masquage, par levé secondaire et levé prioritaire"),
                 ("parametres.json", "Réglages utilisés pour cet assemblage"),
                 (exports.MANIFESTE, "Manifeste de l'export : origine, réglages, contrôles (lu par le notebook 2)")]
     tableau = lambda elements: ("<table><thead><tr><th>Fichier</th><th>Contenu</th><th>Taille</th></tr></thead><tbody>"
@@ -304,14 +326,15 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
 
 def generer(dossier: Path, sel: pd.DataFrame, grille: pd.DataFrame,
             frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
-            controles=None, manifeste=None) -> Path:
+            controles=None, manifeste=None, masquage: pd.DataFrame | None = None) -> Path:
     """Écrit les pages HTML dans le dossier de l'export. Renvoie le chemin de rapport.html."""
     dossier = Path(dossier)
     pied = f"<footer>Bathymétrie GPMB – Jumeaux Numériques du Fleuve – généré le {datetime.now(config.FUSEAU):%d/%m/%Y %H:%M}</footer>"
     (dossier / "guide_parametres.html").write_text(
         guide.page(parametres, sel, grille, frontieres, paires, style=_STYLE, pied=pied), encoding="utf-8")
     (dossier / "rapport_selection.html").write_text(rapport_selection(sel, parametres), encoding="utf-8")
-    (dossier / "rapport_assemblage.html").write_text(rapport_assemblage(grille, frontieres, paires, parametres), encoding="utf-8")
+    (dossier / "rapport_assemblage.html").write_text(rapport_assemblage(grille, frontieres, paires, parametres, masquage),
+                                                    encoding="utf-8")
     chemin_index = dossier / exports.RAPPORT    # en dernier : il affiche la taille des autres fichiers
     chemin_index.write_text(index(dossier, sel, frontieres, paires, parametres, controles, manifeste),
                             encoding="utf-8")

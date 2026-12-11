@@ -1,6 +1,6 @@
 # Étape 1 : fond à date
 
-Documentation de l'étape 1 du parcours Garonne numérique (`notebooks/1_fond_a_date.ipynb`, code dans
+Documentation de l'étape 1 du parcours Garonne numérique (`1_bathymetrie/1_fond_a_date.ipynb`, code dans
 `garonne/fond/`). Elle reprend le projet **NOUVEAU_bathymetrie** (novembre 2026) sans retirer de
 fonctionnalité : mêmes réglages, mêmes rapports, même résultat carré par carré (voir
 [Reprise dans Garonne numérique](#reprise-dans-garonne-numérique)).
@@ -23,7 +23,7 @@ interactive des levés et des rapports HTML, dans un dossier d'export daté.
 
 ## Démarrage rapide
 
-1. Ouvrir **`notebooks/1_fond_a_date.ipynb`**, puis *Run → Run All Cells* (installe ce qui manque et affiche le formulaire).
+1. Ouvrir **`1_bathymetrie/1_fond_a_date.ipynb`**, puis *Run → Run All Cells* (installe ce qui manque et affiche le formulaire).
 2. Choisir la date et les réglages, cliquer sur **« Calculer l'aperçu »** (une dizaine de secondes) :
    la carte et les contrôles s'affichent, rien n'est encore écrit.
 3. Cliquer sur **« Exporter ce fond »**, puis sur le lien **📊 Tableau de bord** qui s'affiche.
@@ -57,7 +57,7 @@ voir [Accès à Vigie](#Accès-à-Vigie).
                            ▼
  7. EXPORT        chaine.py + rapports.py
                            ▼
- RÉSULTATS  ~/data/garonne/1_fonds/AAAAMMJJ_<sources>_<id>/   (AAAAMMJJ = date cible)
+ RÉSULTATS  ~/data/garonne/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   (AAAAMMJJ = date cible)
 ```
 
 `1_fond_a_date.ipynb` calcule le fond en mémoire (`chaine.calculer`), affiche l'aperçu et les contrôles,
@@ -67,8 +67,8 @@ puis l'exporte (`chaine.exporter`). `chaine.lancer` fait les deux d'un coup, com
 
 ```
 garonne-numerique/
-├── notebooks/1_fond_a_date.ipynb     ← point d'entrée : formulaire, aperçu, contrôles, export, bilan
-├── notebooks/etudes/etude_masquage_generaux.ipynb ← étude ponctuelle du masquage (ex-validation_masquage)
+├── 1_bathymetrie/1_fond_a_date.ipynb     ← point d'entrée : formulaire, aperçu, contrôles, export, bilan
+├── 1_bathymetrie/etudes/etude_masquage_generaux.ipynb ← étude ponctuelle du masquage (ex-validation_masquage)
 ├── garonne/fond/                     ← le code (ex-package bathymetrie/)
 │   ├── config.py                ← chemins (lus dans le .env), clé Vigie, fuseau horaire, paramètres communs
 │   ├── chaine.py                ← la chaîne complète : calculer(), exporter(), lancer()
@@ -85,7 +85,7 @@ garonne-numerique/
 │       ├── vigie.py             ← consolidé Vigie (bucket GCS)
 │       ├── socle.py             ← lecture d'un socle Parquet (socle Giros ou ancien socle)
 │       └── giros.py             ← lecture des .xyz bruts de Giros (pour construction_socle, nouveau)
-├── preparation/                 ← préparer les données, en amont du parcours (rarement)
+├── 0_socle/                     ← préparer les données, en amont du parcours (rarement)
 │   ├── construction_socle.ipynb ← fabrique le socle depuis les fichiers Giros (à relancer après chaque téléchargement)
 │   └── corrections_giros.csv    ← choix manuels pour le socle (zone, date, exclusion), avec leur motif
 ├── referentiels/
@@ -100,10 +100,10 @@ garonne-numerique/
 ~/data/
 ├── parquet-bathy/                         ← l'ancien socle (LECTURE SEULE, à supprimer après validation)
 ├── giros_brut/                            ← les fichiers de Giros tels que téléchargés (jamais modifiés)
-├── socle/                                 ← le socle, produit par preparation/construction_socle.ipynb (écrasé à chaque exécution)
+├── socle/                                 ← le socle, produit par 0_socle/construction_socle.ipynb (écrasé à chaque exécution)
 └── garonne/
     ├── cache/fond/emprises_leves.parquet  ← rectangle de chaque levé (calculé une fois, mis à jour seul)
-    └── 1_fonds/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
+    └── 1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
         ├── rapport.html                   ← tableau de bord, à ouvrir en premier (ex-index.html)
         ├── manifeste.json                 ← origine, réglages, contrôles : lu par le notebook 2
         ├── guide_parametres.html          ← comprendre les paramètres (schémas, valeurs de ce fond)
@@ -126,7 +126,7 @@ export, un autre réglage (ou un socle reconstruit avec de nouveaux levés) cré
 | Source | Contenu | Statut |
 |---|---|---|
 | Vigie (`vigie-bathymetrie-prd-bucket`, `consolide/points.parquet`) | Chenal et souilles, au fil de l'eau (GPS WGS84, reprojeté en Lambert 93) | Source cible |
-| Socle Giros (`~/data/socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `preparation/construction_socle.ipynb` | **Source par défaut** |
+| Socle Giros (`~/data/socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/construction_socle.ipynb` | **Source par défaut** |
 | Ancien socle (`~/data/parquet-bathy`, lecture seule) | Généraux (GXF) et historique 2005-2026 de l'ancien projet | Pour comparaison, à supprimer après validation |
 
 Les noms de zones diffèrent d'une source à l'autre (`St-Estèphe`, `saint_estephe`,
@@ -135,30 +135,46 @@ Les noms de zones diffèrent d'une source à l'autre (`St-Estèphe`, `saint_este
 
 ## Méthode d'assemblage
 
+### Ordre de priorité : levé prioritaire, levé secondaire
+
+| Rang | Famille | Pourquoi |
+|---|---|---|
+| 1 | souilles | levées le plus souvent (souvent plusieurs fois par an), lignes serrées, au pied des quais où le fond change vite |
+| 2 | chenal | levé régulièrement pour la navigation (environ tous les mois), lignes d'environ 10 à 25 m |
+| 3 | généraux | grandes feuilles levées rarement (tous les 2 à 5 ans), lignes espacées de 18 à 40 m |
+
+Quand deux levés couvrent le même endroit, celui de rang le plus petit est le **levé prioritaire**,
+l'autre le **levé secondaire**. Ce n'est pas la précision du sondeur (souvent le même) : c'est un ordre de
+confiance fondé sur la fréquence des levés, la densité des lignes et l'âge des données. (Avant le
+11/12/2026, la documentation parlait de levés « plus fiables » et « moins fiables » : même ordre.)
+
+### Les étapes
+
 1. **Sélection** : pour chaque zone, le levé le plus récent avant la date cible
    (mode `STRICT_ANTE`, recommandé ; deux autres modes autorisent un levé postérieur, avec alerte).
 2. **Grille par priorité** (identique à l'ancien projet) : carrés de 5 m par défaut (2,5 ou 10 m au choix
    dans le formulaire ; la parité avec l'ancien projet n'est garantie qu'à 5 m) ; dans chaque carré,
-   seule la famille la plus fiable est gardée (souilles > chenal > généraux), Z = moyenne.
+   seule la famille prioritaire est gardée (voir « Ordre de priorité » ci-dessous), Z = moyenne.
    Seuls les carrés contenant un sondage existent (**pas d'interpolation**).
-3. **Lissage des transitions** (nouveau) : le long des frontières entre un levé et un levé
-   plus fiable, les petites marches sont adoucies sur une bande de **100 m**.
-   - Seule la famille la moins fiable est modifiée.
+3. **Masquage des levés secondaires** (option, décochée par défaut, refaite le 11/12/2026) : tout
+   carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est retiré du résultat
+   (généraux sous le chenal ou sous une souille, chenal sous une souille). L'emprise d'un levé est la
+   zone qu'il couvre, trous entre ses lignes de sondage compris : ses carrés sont élargis du
+   **comblement entre lignes** (25 m par défaut), puis resserrés d'autant (trous de moins de 50 m
+   comblés, sans déborder vers l'extérieur ; au bout des lignes, l'emprise s'arrête à quelques mètres
+   près). Indépendant du lissage et de l'écart de profondeur.
+4. **Lissage des transitions** : le long des frontières entre un levé secondaire et un levé
+   prioritaire, les petites marches sont adoucies sur une bande de **100 m**.
+   - Seul le levé secondaire est modifié.
    - Les marches de **plus de 1 m** sont du vrai relief (berges, talus) : laissées intactes.
    - Les bords des **souilles** (fosses draguées) ne sont jamais lissés.
    - Une frontière dont la marche médiane dépasse **0,5 m** (mesurée sur les 50 premiers mètres,
      sur au moins **500 m²**, soit 20 carrés de 5 m, hors relief) est signalée.
-   - **Masquage** (nouveau, option décochée par défaut) : dans une zone de recouvrement (ex. généraux
-     sous le chenal), les carrés d'un levé moins fiable à moins d'un **rayon de masquage** (20 m par
-     défaut, ≤ largeur de transition) d'un levé plus fiable sont **écartés du résultat** plutôt que
-     seulement lissés : « seuls les levés les plus précis sont pris en compte » là où ils se
-     superposent. Indépendant de l'écart de profondeur (contrairement au lissage) : c'est une question
-     de proximité, pas de relief. Jamais appliqué aux bords des souilles. Voir « Chantiers à l'étude ».
-4. **Recouvrements** (contrôle qualité) : là où deux levés ont mesuré au même endroit, on compare
-   leurs profondeurs (référence = le plus fiable, ou à famille égale le plus récent). Alerte si
+5. **Recouvrements** (contrôle qualité) : là où deux levés ont mesuré au même endroit, on compare
+   leurs profondeurs (référence = le levé prioritaire, ou à famille égale le plus récent). Alerte si
    l'écart médian dépasse 0,5 m sur une surface commune d'au moins **500 m²** (souilles comprises :
    un dragage entre les deux levés explique alors l'écart).
-5. **Seuil de surface** : 500 m² quelle que soit la taille des carrés (80 carrés de 2,5 m, 20 de 5 m,
+6. **Seuil de surface** : 500 m² quelle que soit la taille des carrés (80 carrés de 2,5 m, 20 de 5 m,
    5 de 10 m), avec un plancher de 3 carrés : jamais d'alerte sur 1 ou 2 carrés.
 
 > L'ancien projet comportait une « transition IDW » qui, en pratique, ne modifiait aucun point
@@ -298,7 +314,7 @@ dates retombait par défaut sur la même date des deux côtés (comparaison sile
 zoom de la carte dépendait du rendu asynchrone du widget dans le navigateur (`fit_bounds`), ce qui le
 laissait parfois bien trop dézoomé pour voir quoi que ce soit.
 
-- [ ] Notebook de pilotage dans `notebooks/` (choix de la zone et des deux dates, lancement) : pas de
+- [ ] Notebook de pilotage dans `1_bathymetrie/` (choix de la zone et des deux dates, lancement) : pas de
       carte interactive dans le notebook : il ne fait que choisir les paramètres et appeler le code.
 - [ ] Résultat en page HTML statique, documentée et légendée (même esprit que les rapports existants),
       avec zoom et cadrage calculés une fois en Python : jamais de dépendance au rendu du navigateur.
@@ -322,7 +338,7 @@ laissait parfois bien trop dézoomé pour voir quoi que ce soit.
 ## Feuille de route
 
 ### 1. Données et référentiel (court terme, peu de code)
-- [x] **Socle depuis Giros** : `preparation/construction_socle.ipynb` (inventaire, corrections, écriture dans `~/data/socle`).
+- [x] **Socle depuis Giros** : `0_socle/construction_socle.ipynb` (inventaire, corrections, écriture dans `~/data/socle`).
 - [x] **Choix des sources** dans `1_fond_a_date` : socle Giros (par défaut), socle Giros + Vigie, Vigie seul (plus tard),
       ancien socle (comparaison). Le choix est enregistré dans `parametres.json` et affiché dans les rapports.
 - [ ] Supprimer l'ancien socle `~/data/parquet-bathy` et l'ancien projet une fois le socle Giros validé.
@@ -362,13 +378,13 @@ Ordre proposé : `4_exporter`, puis `3_comparer`.
       frontière / recouvrement, lissage, relief, alertes, zéro d'étiage, lexique.
 - [x] Tableaux des frontières et recouvrements : familles (S/C/G), tri par fiabilité, lignes de moins de 500 m² grisées,
       écart max ; les souilles comptent dans les alertes de recouvrement.
-- [x] **Masquage** des généraux à l'intérieur de l'emprise des levés plus fiables (option du formulaire,
-      décochée par défaut, `assemblage.lisser_transitions(masquer=True, ...)`) : plutôt qu'un vrai contour
-      (coûteux à calculer correctement sur des lignes de sonde en zigzag, et une enveloppe convexe sur-estime
-      largement l'emprise réelle d'une passe de chenal), le masquage réutilise la distance au carré plus fiable
-      le plus proche déjà calculée pour le lissage : un carré moins fiable à moins du **rayon de masquage**
-      (20 m par défaut) est écarté plutôt que lissé. À valider sur des cas connus (ex. GXF08/GXF09, voir
-      « Validation et constats ») avant d'en faire le réglage par défaut.
+- [x] **Masquage** des levés secondaires sous l'emprise des levés prioritaires (option du formulaire,
+      décochée par défaut). Première version (novembre 2026) : liée au lissage, rayon de 20 m autour de
+      chaque carré prioritaire, souilles exclues. **Refaite le 11/12/2026** (`assemblage.masquer_emprises`) :
+      indépendante du lissage, emprise calculée par fermeture sur la grille (trous entre lignes comblés
+      jusqu'à 2 × 25 m), souilles prises comme référence. L'ancienne version reste disponible pour l'étude
+      `1_bathymetrie/etudes/etude_masquage_generaux`. À valider sur des cas connus (ex. GXF08/GXF09) avant
+      d'en faire le réglage par défaut.
 - [ ] Marche moyenne **par feuille de généraux** (fait ressortir d'un coup les feuilles qui vieillissent,
       comme GXF08).
 
@@ -402,7 +418,7 @@ Le 10/12/2026, le package `bathymetrie/` est devenu `garonne/fond/`. Ce qui chan
 - le calcul et l'écriture sont séparés : aperçu et contrôles avant l'export ;
 - chaque export a un `manifeste.json` et un `rapport.html` (le tableau de bord, ex-`index.html`) ;
 - les dossiers viennent du fichier `.env` ; `google-cloud-storage` n'est plus nécessaire sans Vigie ;
-- `validation_masquage.ipynb` devient `notebooks/etudes/etude_masquage_generaux.ipynb` (étude ponctuelle,
+- `validation_masquage.ipynb` devient `1_bathymetrie/etudes/etude_masquage_generaux.ipynb` (étude ponctuelle,
   à ne pas confondre avec `5_validation`, qui valide un modèle TELEMAC contre les marégraphes) ;
 - **non-régression** : sur un même socle, la grille est identique carré par carré à celle de
   NOUVEAU_bathymetrie (5 jeux de réglages testés : défaut, sans lissage, masquage, carrés de 2,5 m,

@@ -22,12 +22,12 @@ RACINE_PROJET = config_projet.RACINE_PROJET
 DOSSIER_REFERENTIELS = RACINE_PROJET / "referentiels"
 
 # ── Dossiers des données (hors du code) ──────────────────────────────────────
-# Les fonds produits vont dans le dossier d'export de l'étape 1 (~/data/garonne/1_fonds/).
+# Les fonds produits vont dans le dossier d'export de l'étape 1 (~/data/garonne/1_bathymetrie/).
 DOSSIER_TRAVAIL = config_projet.dossier_etape("fonds")
 DOSSIER_CACHE = config_projet.dossier_etape("cache")
 
 # Socle : les levés de la plateforme Giros (chenal, souilles, généraux, historique depuis 2022),
-# construit par preparation/construction_socle.ipynb. Lu en LECTURE SEULE par l'assemblage.
+# construit par 0_socle/construction_socle.ipynb. Lu en LECTURE SEULE par l'assemblage.
 DOSSIER_SOCLE = Path(config_projet.reglage("GARONNE_SOCLE", "~/data/socle")).expanduser()
 # Ancien socle (base Parquet du projet précédent), gardé pour comparaison. LECTURE SEULE.
 DOSSIER_SOCLE_ANCIEN = Path(config_projet.reglage("GARONNE_SOCLE_ANCIEN", "~/data/parquet-bathy")).expanduser()

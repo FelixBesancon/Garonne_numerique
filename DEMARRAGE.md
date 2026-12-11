@@ -1,0 +1,241 @@
+# Démarrer avec Garonne numérique, pas à pas
+
+Ce guide part de zéro : un compte sur le JupyterHub du Port, et rien d'autre. Il dit quoi installer,
+où ranger chaque fichier, et quels notebooks lancer dans quel ordre. Il ne détaille pas les réglages
+des notebooks : pour cela, voir [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
+
+Compter environ une heure la première fois (surtout le téléchargement des levés Giros). Les fois
+suivantes, on ouvre directement le notebook de l'étape voulue.
+
+**Sommaire**
+1. [Ce qu'il faut avant de commencer](#1-ce-quil-faut-avant-de-commencer)
+2. [Récupérer et installer le projet](#2-récupérer-et-installer-le-projet)
+3. [Créer le fichier `.env`](#3-créer-le-fichier-env)
+4. [Ranger la clé Vigie](#4-ranger-la-clé-vigie)
+5. [Ranger les fichiers Giros et construire le socle](#5-ranger-les-fichiers-giros-et-construire-le-socle)
+6. [Récupérer la géométrie de Gironde XL](#6-récupérer-la-géométrie-de-gironde-xl)
+7. [Le parcours : quels notebooks, dans quel ordre](#7-le-parcours--quels-notebooks-dans-quel-ordre)
+8. [Où sont les résultats, et comment faire de la place](#8-où-sont-les-résultats-et-comment-faire-de-la-place)
+9. [Mettre à jour le projet](#9-mettre-à-jour-le-projet)
+10. [Si ça ne marche pas](#10-si-ça-ne-marche-pas)
+
+---
+
+## 1. Ce qu'il faut avant de commencer
+
+| Quoi | Où le trouver | Pour quelle étape |
+|---|---|---|
+| Un compte sur le JupyterHub du Port | service informatique | toutes |
+| Un accès à la plateforme Giros (SFTPGo) | Fabrice | étape 0 (socle des levés) |
+| La **clé Vigie** (un fichier `.json`) | Fabrice | étape 1, seulement pour utiliser les levés Vigie |
+| Le dépôt **Gironde XL 3D** (ou au moins son fichier `girxl_GC_MOR1808tm_93V5.slf`) | Fabrice, GitLab du Port | étape 2 (maillage) |
+
+La clé Vigie est facultative : sans elle, on travaille avec les levés Giros seuls.
+
+**Ouvrir un terminal sur le JupyterHub** : menu *File → New → Terminal*. Les commandes de ce guide se
+copient dans ce terminal, une ligne après l'autre, puis *Entrée*.
+
+## 2. Récupérer et installer le projet
+
+Dans le terminal :
+
+```bash
+mkdir -p ~/scripts-jupyter
+cd ~/scripts-jupyter
+git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
+cd garonne-numerique
+pip install --user -r requirements.txt
+```
+
+La dernière commande installe les bibliothèques Python du projet (quelques minutes). Si elle affiche
+des avertissements en jaune, ce n'est pas grave ; une ligne rouge `ERROR` l'est.
+
+Vérification :
+
+```bash
+python -m pytest tests -q
+```
+
+La dernière ligne doit dire `passed` (et éventuellement `skipped`), sans `failed`.
+
+## 3. Créer le fichier `.env`
+
+Le fichier `.env` dit au projet où sont les données et les clés **sur votre compte**. Il reste sur votre
+compte : il n'est jamais envoyé sur GitHub ni GitLab.
+
+Dans le terminal, depuis le dossier du projet :
+
+```bash
+cd ~/scripts-jupyter/garonne-numerique
+cp .env.exemple .env
+```
+
+Pour l'ouvrir : le navigateur de fichiers de Jupyter cache les fichiers qui commencent par un point.
+Utiliser le menu *File → Open from Path…* et taper `scripts-jupyter/garonne-numerique/.env`.
+
+Les valeurs par défaut conviennent si vous rangez tout aux emplacements de ce guide. Les lignes à
+regarder :
+
+| Ligne | À mettre |
+|---|---|
+| `GARONNE_DONNEES=~/data/garonne` | où ranger les résultats (laisser tel quel) |
+| `GARONNE_GIROS_BRUT=~/data/giros_brut` | où sont les fichiers téléchargés de Giros (étape 5) |
+| `GARONNE_SOCLE=~/data/socle` | où le socle est construit (laisser tel quel) |
+| `GARONNE_CLE_VIGIE=~/.secrets/vigie-jupyter-storage.json` | où est la clé Vigie (étape 4) |
+| `GARONNE_GEOMETRIE_PARENT=~/gironde-xl3d/girxl_GC_MOR1808tm_93V5.slf` | où est la géométrie de Gironde XL (étape 6) |
+
+Enregistrer (*Ctrl + S*), puis fermer l'onglet.
+
+## 4. Ranger la clé Vigie
+
+*Facultatif : seulement pour utiliser les levés Vigie en plus des levés Giros.*
+
+1. Demander la clé à Fabrice (fichier `vigie-jupyter-storage.json`).
+2. La déposer dans votre dossier personnel du JupyterHub : dans le navigateur de fichiers, revenir à la
+   racine (icône du dossier), puis bouton *Upload* (flèche vers le haut).
+3. La ranger dans un dossier caché, lisible par vous seul. Dans le terminal :
+
+   ```bash
+   mkdir -p ~/.secrets
+   mv ~/vigie-jupyter-storage.json ~/.secrets/
+   chmod 600 ~/.secrets/vigie-jupyter-storage.json
+   ```
+
+⚠️ La clé donne accès aux données de production. Ne jamais la ranger dans le dossier du projet, ne
+jamais la coller dans un message, un mail ou une conversation, ne jamais la mettre sur GitHub ou GitLab.
+
+Vérification : le notebook `1_bathymetrie/1_fond_a_date` affiche « Clé Vigie : ✓ » à la préparation.
+
+## 5. Ranger les fichiers Giros et construire le socle
+
+Le **socle** rassemble tous les levés des hydrographes (chenal, souilles, généraux, depuis 2022) dans un
+format rapide à lire. On le construit une première fois, puis **après chaque nouveau téléchargement de
+Giros** (par exemple une fois par mois).
+
+1. **Télécharger** depuis la plateforme Giros (SFTPGo) les dossiers de levés, tels quels : `2022`, `2023`,
+   `2024`, `2025`, `2026`, `GENERAUX`, `QUAIS`, `ZONE TERMINAL VERDON`. Le plus simple : les sélectionner
+   et les télécharger en un fichier `.zip`.
+2. **Déposer** le `.zip` dans votre dossier personnel du JupyterHub (bouton *Upload*).
+3. **Décompresser** dans le bon dossier. Dans le terminal (la commande `unzip` n'existe pas sur le hub,
+   on passe par Python) :
+
+   ```bash
+   mkdir -p ~/data/giros_brut
+   python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/data/giros_brut/
+   ls ~/data/giros_brut
+   ```
+
+   La dernière commande doit lister `2022`, `2023`… `GENERAUX`, `QUAIS`… Si tout est dans un sous-dossier
+   en plus, indiquer ce sous-dossier dans le `.env` (`GARONNE_GIROS_BRUT`).
+4. **Construire le socle** : ouvrir `0_socle/construction_socle.ipynb`, puis *Run → Run All Cells*.
+   Compter quelques minutes. À la fin, le socle est dans `~/data/socle/`.
+
+On ne modifie jamais le socle ni les fichiers téléchargés à la main. Pour corriger une zone, une date ou
+écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif), puis on
+relance le notebook.
+
+## 6. Récupérer la géométrie de Gironde XL
+
+*Nécessaire pour l'étape 2 (maillage).* Le maillage reprend les rives du modèle Gironde XL 3D : il lui
+faut le fichier `girxl_GC_MOR1808tm_93V5.slf` (environ 4 Mo).
+
+- Si vous avez le dépôt Gironde XL 3D en `.zip` : le déposer sur le hub, puis
+  ```bash
+  mkdir -p ~/gironde-xl3d
+  python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/gironde-xl3d-zip/
+  find ~/gironde-xl3d-zip -name "girxl_GC_MOR1808tm_93V5.slf" -exec cp {} ~/gironde-xl3d/ \;
+  ls ~/gironde-xl3d
+  ```
+- Si vous avez seulement le fichier `.slf` : le déposer, puis
+  `mkdir -p ~/gironde-xl3d && mv ~/girxl_GC_MOR1808tm_93V5.slf ~/gironde-xl3d/`.
+
+Le fichier peut être ailleurs : il suffit d'indiquer son chemin dans le `.env` (`GARONNE_GEOMETRIE_PARENT`).
+
+## 7. Le parcours : quels notebooks, dans quel ordre
+
+Les dossiers du projet sont numérotés dans l'ordre du parcours. Chaque notebook s'utilise de la même
+façon :
+
+1. l'ouvrir (double clic dans le navigateur de fichiers) ;
+2. *Run → Run All Cells* ;
+3. si la première cellule installe des bibliothèques, elle demande de **redémarrer le noyau**
+   (*Kernel → Restart Kernel*) : le faire, puis refaire *Run All Cells* ;
+4. descendre jusqu'au **formulaire** (section 4), choisir les réglages, cliquer sur les boutons dans
+   l'ordre : aperçu, puis export ;
+5. ouvrir le **rapport** avec le lien qui s'affiche.
+
+| Ordre | Notebook | Quand | Ce qu'on obtient |
+|---|---|---|---|
+| 0 | `0_socle/construction_socle.ipynb` | la première fois, puis après chaque téléchargement Giros | le socle des levés |
+| 1 | `1_bathymetrie/1_fond_a_date.ipynb` | pour chaque date étudiée | le fond de l'estuaire à cette date (fichier `.xyz`) |
+| 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
+| 3 | `3_forcages/` | à venir | la marée aux limites, recalée sur le SHOM, et le vent |
+| 4 | `4_modelisation/` | à venir | un modèle d'essai, puis un dépôt pour Lisos |
+| 5 | `5_validation/` | à venir | la comparaison de la simulation avec les marégraphes du SHOM |
+
+Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit comment vérifier le résultat et
+quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
+s'arrête dès la préparation avec un message qui dit quoi faire.
+
+Les notebooks du dossier `1_bathymetrie/etudes/` sont des **études ponctuelles** d'un réglage : ils ne
+font pas partie du parcours.
+
+## 8. Où sont les résultats, et comment faire de la place
+
+Tous les résultats sont rangés hors du projet, dans `~/data/garonne/`, un dossier par étape :
+
+```
+~/data/garonne/
+├── 1_bathymetrie/    un dossier par fond (date, sources, identifiant)
+├── 2_maillage/       un dossier par maillage (zone, préréglage, identifiant)
+├── 3_forcages/  4_modelisation/  5_validation/   (à venir)
+└── cache/            fichiers temporaires, recalculés si on les efface
+```
+
+Dans chaque dossier de résultat :
+- `rapport.html` : **le fichier à ouvrir en premier**. Depuis le notebook, cliquer sur le lien. Depuis le
+  navigateur de fichiers, clic droit sur le fichier, puis *Open in New Browser Tab* (un double clic
+  l'ouvre en texte).
+- `manifeste.json` : d'où vient le résultat et avec quels réglages (lu par l'étape suivante).
+- les données (`.xyz`, `.slf`…).
+
+Pour faire de la place : un notebook `outils/nettoyage` est prévu. En attendant, supprimer le dossier
+d'un résultat dont on n'a plus besoin (clic droit, *Delete*). Attention : un maillage a besoin du fond
+dont il vient pour être refait.
+
+## 9. Mettre à jour le projet
+
+Quand une nouvelle version est disponible sur GitHub :
+
+```bash
+cd ~/scripts-jupyter/garonne-numerique
+git pull
+pip install --user -r requirements.txt
+```
+
+Puis, dans les notebooks ouverts : *Kernel → Restart Kernel*.
+
+Si `git pull` refuse parce qu'un notebook a été modifié (ses sorties ont été enregistrées) : **fermer
+l'onglet du notebook**, puis
+
+```bash
+git checkout -- NOM_DU_NOTEBOOK.ipynb
+git pull
+```
+
+## 10. Si ça ne marche pas
+
+| Message ou symptôme | Que faire |
+|---|---|
+| « Bibliothèques manquantes… Redémarrez le noyau » | normal la première fois : *Kernel → Restart Kernel*, puis *Run All Cells* |
+| « Socle introuvable ou vide » | faire l'étape 5 (construire le socle), ou corriger `GARONNE_SOCLE` dans le `.env` |
+| « Fichiers Giros introuvables » | vérifier l'étape 5.3 (`ls ~/data/giros_brut`), ou corriger `GARONNE_GIROS_BRUT` |
+| « Clé Vigie : ✗ absente » | choisir « Socle Giros » dans le formulaire, ou faire l'étape 4 |
+| « Géométrie du modèle parent introuvable » | faire l'étape 6, ou corriger `GARONNE_GEOMETRIE_PARENT` |
+| « Aucun fond exporté » (notebook 2) | exporter d'abord un fond avec le notebook 1 |
+| `ModuleNotFoundError: garonne` | le notebook a été copié hors du projet : l'ouvrir depuis `~/scripts-jupyter/garonne-numerique/` |
+| Le bouton d'export reste grisé | un contrôle est rouge : le tableau des contrôles dit lequel et pourquoi |
+| Un rapport s'ouvre en texte brut | clic droit, *Open in New Browser Tab* |
+| Autre erreur | copier le message d'erreur complet (la dernière ligne rouge et celles au-dessus) et l'envoyer à Félix |
+
+Félix Besançon

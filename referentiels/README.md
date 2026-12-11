@@ -34,7 +34,7 @@ autres écritures, pour qu'un même levé ne soit jamais compté sous deux noms 
 5. Ajout des écritures rencontrées dans les fichiers de Giros (19/11/2026) : `Ile_Verte_Ile_Nord` et
    `Ile_Nord_Ile_Verte` → `ile_verte_ile_du_nord`, `Bec_Aval_et_Petroliers` → `bec_aval_petroliers`.
    Les cas propres à un seul fichier (faute de frappe, levé hors zone…) ne vont pas ici mais dans
-   `preparation/corrections_giros.csv`.
+   `0_socle/corrections_giros.csv`.
 
 ### Points à confirmer avec les hydrographes
 | Zone Vigie | Hypothèse retenue |
