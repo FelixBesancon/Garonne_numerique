@@ -220,6 +220,9 @@ façon :
    l'ordre : aperçu, puis export ;
 5. ouvrir le **rapport** avec le lien qui s'affiche.
 
+Les **cellules de code sont repliées** (une ligne grise « … ») : les explications restent lisibles, et le
+code s'exécute quand même. Pour le voir, cliquer sur la barre bleue à gauche de la cellule.
+
 | Ordre | Notebook | Quand | Ce qu'on obtient |
 |---|---|---|---|
 | 0 | `0_socle/construction_socle.ipynb` | la première fois, puis après chaque téléchargement Giros | le socle des levés |
