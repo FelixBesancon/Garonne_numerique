@@ -22,6 +22,7 @@ import pandas as pd
 from garonne import controles as ctl
 from garonne import exports
 from garonne.fond import assemblage, catalogue, config, guide, selection
+from garonne.fond import methodes as meth
 
 _STYLE = """
   body  { font-family: Arial, sans-serif; margin: 30px; color: #222; max-width: 1200px; }
@@ -114,15 +115,20 @@ def _seuil_surface(parametres: dict) -> str:
 
 def _en_tete(parametres: dict) -> str:
     r = parametres["resolution_m"]
-    masquage = (f"oui, comblement {parametres['comblement_m']:g} m" if parametres.get("masquer") else "non")
+    noms = parametres.get("methodes")
+    if noms:
+        masquage = ", ".join(noms) + (f" (comblement {parametres['comblement_m']:g} m)"
+                                      if any(n.endswith("_emprise") for n in noms) else "")
+    else:   # export d'avant le 11/12/2026
+        masquage = (f"oui, comblement {parametres['comblement_m']:g} m" if parametres.get("masquer") else "non")
     return (f"<p><b>Date cible :</b> {pd.Timestamp(parametres['date_cible']):%d/%m/%Y} &nbsp;|&nbsp; "
             f"<b>Sources :</b> {escape(catalogue.LIBELLES_SOURCES.get(parametres.get('sources'), 'Socle + Vigie (ancien réglage)'))} &nbsp;|&nbsp; "
             + (f"<span style='color:#b00'>(indisponible : {escape(', '.join(parametres['sources_indisponibles']))})"
                "</span> &nbsp;|&nbsp; " if parametres.get("sources_indisponibles") else "")
             + f"<b>Mode de sélection :</b> {escape(parametres['mode'])} &nbsp;|&nbsp; "
             f"<b>Carrés :</b> {r:g} m × {r:g} m ({_formater(r * r)} m²) &nbsp;|&nbsp; "
-            f"<b>Masquage :</b> {masquage} &nbsp;|&nbsp; "
-            f"<b>Lissage :</b> {'oui, bande ' + format(parametres['bande_m'], 'g') + ' m' if parametres['lisser'] else 'non'}</p>")
+            f"<b>{'Méthodes' if noms else 'Masquage'} :</b> {escape(masquage)} &nbsp;|&nbsp; "
+            f"<b>Lissage{' (grilles)' if noms else ''} :</b> {'oui, bande ' + format(parametres['bande_m'], 'g') + ' m' if parametres['lisser'] else 'non'}</p>")
 
 
 def rapport_selection(sel: pd.DataFrame, parametres: dict) -> str:
@@ -147,8 +153,50 @@ def rapport_selection(sel: pd.DataFrame, parametres: dict) -> str:
     return _page("Rapport de sélection des levés", _en_tete(parametres) + boites + explication + "".join(sections))
 
 
-def _section_masquage(masquage, parametres: dict, numero: int) -> str:
+def _section_methodes(methodes: dict, parametres: dict, numero: int) -> str:
+    """Le tableau des méthodes exportées (ajout du 11/12/2026)."""
+    lignes = []
+    for nom, m in methodes.items():
+        r = m.resume()
+        lignes.append({"methode": nom, "libelle": r["libelle"], "explication": meth.EXPLICATIONS[nom],
+                       "lignes": f"{_formater(r['lignes'])} {r['unite']}",
+                       "retires": _formater(r["retires"]) if r["retires"] else "–",
+                       "lissage": ("oui" if r["lissage"] else "non") if m.representation == "grille" else "sans objet",
+                       "fichiers": f'<a href="{nom}/{nom}.xyz">{nom}.xyz</a> · <a href="{nom}/{nom}.parquet">.parquet</a>'})
+    ref = parametres.get("methode_reference")
+    note = (f"<p>Chaque méthode est dans son sous-dossier. Les sections suivantes (cotes, répartition, lissage, "
+            f"frontières) décrivent la grille <b>{escape(ref)}</b>"
+            + ("" if ref in methodes else " (calculée pour les contrôles, non exportée)") + ".</p>")
+    tableau = pd.DataFrame(lignes)
+    corps = "".join("<tr>" + "".join(f"<td>{v}</td>" for v in l.values()) + "</tr>" for l in lignes)
+    entete = "".join(f"<th>{t}</th>" for t in ("Méthode", "Représentation et exclusion", "Contenu", "Taille",
+                                               "Retirés", "Lissage", "Fichiers"))
+    return (f"<h2>{numero}. Méthodes exportées</h2>" + note
+            + f"<table><thead><tr>{entete}</tr></thead><tbody>{corps}</tbody></table>") if len(tableau) else ""
+
+
+def _section_masquage(masquage, parametres: dict, numero: int, methodes: dict | None = None) -> str:
     titre = f"<h2>{numero}. Masquage des levés secondaires</h2>"
+    emprises = {n: m for n, m in (methodes or {}).items() if n.endswith("_emprise")}
+    if methodes:
+        if not emprises:
+            return titre + ("<p>Aucune méthode « emprise » demandée : les levés secondaires ne sont retirés "
+                            "nulle part par emprise.</p>")
+        morceaux = [titre, f"""<div class="note">
+      Ordre de priorité des familles : <b>1. souilles</b>, <b>2. chenal</b>, <b>3. généraux</b>. Là où un levé
+      prioritaire passe, seul lui décrit le fond : les points ou carrés d'un levé secondaire situés dans son
+      <b>emprise</b> (la zone qu'il couvre, trous entre ses lignes de moins de {2 * parametres['comblement_m']:g} m
+      comblés) sont retirés. Explication et schéma : <a href="guide_parametres.html#masquage">guide des paramètres</a>.</div>"""]
+        for nom, m in emprises.items():
+            col = "points_masques" if m.representation == "bruts" else "carres_masques"
+            mot = "Points retirés" if m.representation == "bruts" else "Carrés retirés"
+            morceaux.append(f"<h3>{escape(nom)} : {_formater(m.retires)} {meth.unite(nom)} retirés</h3>")
+            if m.retires and not m.masquage.empty:
+                t = m.masquage.assign(familles=assemblage.sigle_familles(m.masquage["famille_prioritaire"],
+                                                                         m.masquage["famille"]))
+                morceaux.append(_tableau(t, {"familles": "Familles", "zone_prioritaire": "Levé prioritaire",
+                                             "zone_projet": "Levé secondaire", col: mot}, numeriques=(col,)))
+        return "".join(morceaux)
     if not parametres.get("masquer"):
         return titre + ("<p>Masquage désactivé : les carrés des levés secondaires (ex. généraux) restent intercalés "
                         "entre les lignes des levés prioritaires (ex. chenal).</p>")
@@ -168,7 +216,7 @@ def _section_masquage(masquage, parametres: dict, numero: int) -> str:
 
 
 def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
-                       masquage: pd.DataFrame | None = None) -> str:
+                       masquage: pd.DataFrame | None = None, methodes: dict | None = None) -> str:
     z = grille["z"]
     repartition = (grille["famille"].value_counts().rename_axis("famille").reset_index(name="carres")
                    .assign(part=lambda d: (100 * d["carres"] / len(grille)).round(1).astype(str) + " %"))
@@ -194,7 +242,10 @@ def rapport_assemblage(grille: pd.DataFrame, frontieres: pd.DataFrame, paires: p
 
     # Sections numérotées au fil de l'eau (le lissage ajoute deux sections)
     numero = 3
-    contenu.append(_section_masquage(masquage, parametres, numero))
+    if methodes:
+        contenu.append(_section_methodes(methodes, parametres, numero))
+        numero += 1
+    contenu.append(_section_masquage(masquage, parametres, numero, methodes))
     numero += 1
     contenu.append(f"<h2>{numero}. Lissage des transitions</h2>")
     numero += 1
@@ -282,6 +333,9 @@ def _section_manifeste(manifeste) -> str:
               ("Empreinte des levés", manifeste.get("reglages", {}).get("empreinte_leves")),
               ("Référence verticale", manifeste.get("reference_verticale")),
               ("Exports utilisés", "aucun (première étape du parcours)")]
+    if manifeste.get("methodes"):
+        lignes += [("Méthodes", ", ".join(manifeste["methodes"])),
+                   ("Méthode proposée pour le maillage", manifeste.get("methode_maillage"))]
     corps = "".join(f"<tr><td>{escape(str(a))}</td><td>{escape(str(b))}</td></tr>" for a, b in lignes)
     return ("<h2>Manifeste</h2><p>Résumé de <code>manifeste.json</code>, le fichier que lisent les notebooks "
             "suivants (maillage).</p>"
@@ -289,7 +343,7 @@ def _section_manifeste(manifeste) -> str:
 
 
 def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
-          controles=None, manifeste=None) -> str:
+          controles=None, manifeste=None, methodes: dict | None = None) -> str:
     comptes = sel["statut"].value_counts()
     nb_alertes = int(frontieres["alerte"].sum()) if not frontieres.empty else 0
     nb_alertes += int(paires["alerte"].sum()) if not paires.empty else 0
@@ -320,25 +374,40 @@ def index(dossier: Path, sel: pd.DataFrame, frontieres: pd.DataFrame, paires: pd
                 ("parametres.json", "Réglages utilisés pour cet assemblage"),
                 (exports.MANIFESTE, "Manifeste de l'export : origine, réglages, contrôles (lu par le notebook 2)")]
     fichiers = [f for f in fichiers if not f[0].startswith("sondages_bruts") or (dossier / f[0]).exists()]
+    if methodes:      # depuis le 11/12/2026 : un sous-dossier par méthode
+        par_methode = []
+        for nom, m in methodes.items():
+            par_methode += [(f"{nom}/{nom}.xyz", f"<b>{escape(nom)}</b> : {escape(meth.EXPLICATIONS[nom])} (« X Y Z »)"),
+                            (f"{nom}/{nom}.parquet", f"{escape(nom)} au format Parquet"
+                             + (" (avec famille, zone, date et levé de chaque point)" if m.representation == "bruts" else ""))]
+            if m.exclusion == "emprise":
+                par_methode.append((f"{nom}/masquage.csv", f"{escape(nom)} : {meth.unite(nom)} retirés, par levé secondaire et levé prioritaire"))
+            if m.representation == "grille" and "lisse" in m.donnees:
+                par_methode.append((f"{nom}/frontieres.csv", f"{escape(nom)} : bilan des frontières du lissage"))
+        communs = [f for f in fichiers if f[0] in ("selection.csv", "recouvrements.csv", "parametres.json", exports.MANIFESTE)]
+        fichiers = par_methode + communs
     tableau = lambda elements: ("<table><thead><tr><th>Fichier</th><th>Contenu</th><th>Taille</th></tr></thead><tbody>"
                                 + "".join(lien(n, d) for n, d in elements) + "</tbody></table>")
     contenu = (_en_tete(parametres) + boites + _section_controles(controles) + "<h2>Rapports</h2>"
-               + tableau(rapports) + "<h2>Fichiers</h2>" + tableau(fichiers) + _section_manifeste(manifeste))
+               + tableau(rapports) + ("<h2>Fichiers</h2>" if not methodes else
+                                      f"<h2>Fichiers ({len(methodes)} méthode(s), un sous-dossier chacune)</h2>")
+               + tableau(fichiers) + _section_manifeste(manifeste))
     return _page(f"Bathymétrie GPMB au {pd.Timestamp(parametres['date_cible']):%d/%m/%Y}", contenu)
 
 
 def generer(dossier: Path, sel: pd.DataFrame, grille: pd.DataFrame,
             frontieres: pd.DataFrame, paires: pd.DataFrame, parametres: dict,
-            controles=None, manifeste=None, masquage: pd.DataFrame | None = None) -> Path:
+            controles=None, manifeste=None, masquage: pd.DataFrame | None = None,
+            methodes: dict | None = None) -> Path:
     """Écrit les pages HTML dans le dossier de l'export. Renvoie le chemin de rapport.html."""
     dossier = Path(dossier)
     pied = f"<footer>Bathymétrie GPMB – Jumeaux Numériques du Fleuve – généré le {datetime.now(config.FUSEAU):%d/%m/%Y %H:%M}</footer>"
     (dossier / "guide_parametres.html").write_text(
         guide.page(parametres, sel, grille, frontieres, paires, style=_STYLE, pied=pied), encoding="utf-8")
     (dossier / "rapport_selection.html").write_text(rapport_selection(sel, parametres), encoding="utf-8")
-    (dossier / "rapport_assemblage.html").write_text(rapport_assemblage(grille, frontieres, paires, parametres, masquage),
+    (dossier / "rapport_assemblage.html").write_text(rapport_assemblage(grille, frontieres, paires, parametres, masquage, methodes),
                                                     encoding="utf-8")
     chemin_index = dossier / exports.RAPPORT    # en dernier : il affiche la taille des autres fichiers
-    chemin_index.write_text(index(dossier, sel, frontieres, paires, parametres, controles, manifeste),
+    chemin_index.write_text(index(dossier, sel, frontieres, paires, parametres, controles, manifeste, methodes),
                             encoding="utf-8")
     return chemin_index

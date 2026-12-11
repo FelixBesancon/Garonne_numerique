@@ -14,7 +14,7 @@ conditions aux limites.
 
 ```
  fond à date (étape 1)        zone (bibliothèque ou saisie)        modèle parent (Gironde XL)
- bathy_globale.parquet        centre, cap vers l'aval,             géométrie : rives, îles,
+ une méthode d'export         centre, cap vers l'aval,             géométrie : rives, îles,
  carrés de 5 m par famille    zone d'intérêt, marge                fond loin des sondages
           │                            │                                    │
           └──────────────┬─────────────┴────────────────────────────────────┘

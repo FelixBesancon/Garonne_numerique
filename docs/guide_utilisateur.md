@@ -88,11 +88,13 @@ hydrographes.
 1. *Run → Run All Cells*.
 2. Dans le formulaire (section 4), choisir la **date cible** et, si besoin, les réglages. Les valeurs
    par défaut sont celles de NOUVEAU_bathymetrie : socle Giros, levé le plus récent avant la date,
-   carrés de 5 m, lissage sur 100 m, pas de masquage. Le **masquage** (case à cocher, indépendante du
-   lissage) retire les carrés d'un levé secondaire dans l'emprise d'un levé prioritaire : par exemple les
-   généraux intercalés entre les lignes du chenal. Ordre de priorité : 1. souilles, 2. chenal, 3. généraux.
-   Une autre case, **« Exporter aussi les sondages bruts »** (décochée par défaut), écrit en plus les
-   points exacts des levés retenus, un par mesure, avant leur moyenne par carré dans `bathy_globale`.
+   carrés de 5 m, lissage sur 100 m, méthode `grille_priorite_carre`.
+   Les **méthodes d'export** (une case par méthode, au moins une) disent quoi écrire, un sous-dossier
+   chacune : **points bruts** (les sondages d'origine, jamais modifiés) ou **grille** (moyenne par carré),
+   avec une exclusion des levés secondaires **aucune**, **par carré** (`priorite_carre`, la famille
+   prioritaire du carré) ou **par emprise** (tout ce qui est dans l'emprise d'un levé prioritaire est
+   retiré, par exemple les généraux intercalés entre les lignes du chenal). Ordre de priorité :
+   1. souilles, 2. chenal, 3. généraux. Le lissage ne touche que les grilles.
 3. Cliquer sur **« Calculer l'aperçu »** (une dizaine de secondes). Rien n'est encore écrit. S'affichent :
    les contrôles, les points d'attention (zones sans levé, frontières et recouvrements en alerte) et la
    carte du fond.
@@ -125,7 +127,8 @@ fond exporté à l'étape 1. Il faut avoir renseigné `GARONNE_GEOMETRIE_PARENT`
 le fichier `girxl_GC_MOR1808tm_93V5.slf` du dépôt Gironde XL 3D, qui donne les rives.
 
 1. *Run → Run All Cells*.
-2. Dans le formulaire (section 4), choisir le **fond** et la **zone** : une zone de la bibliothèque
+2. Dans le formulaire (section 4), choisir le **fond**, avec sa **méthode d'export** (une ligne par
+   méthode ; la grille proposée par le fond vient en tête), et la **zone** : une zone de la bibliothèque
    (par exemple « Ambès, postes 501 à 512 ») ou une zone personnalisée (centre en Lambert-93, cap du
    fleuve vers l'aval, étendue de la zone d'intérêt, marge jusqu'aux sections ouvertes).
 3. Cliquer sur **« Afficher le domaine »** : la carte montre le domaine, les deux sections ouvertes
