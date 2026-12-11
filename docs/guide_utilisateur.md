@@ -11,10 +11,9 @@ par étape, ajoutée quand l'étape est prête.
 
 ### Récupérer le dépôt
 
-Le dépôt est rangé dans `~/scripts-jupyter/garonne-numerique/` sur le JupyterHub. Dans un terminal :
+Dans un terminal, depuis le dossier où l'on range ses projets :
 
 ```bash
-cd ~/scripts-jupyter
 git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
 cd garonne-numerique
 pip install --user -r requirements.txt
@@ -22,8 +21,9 @@ pip install --user -r requirements.txt
 
 Pour récupérer une nouvelle version, après fusion d'une branche sur GitHub :
 
+Depuis le dossier du projet :
+
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 git pull
 ```
 

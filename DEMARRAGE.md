@@ -39,15 +39,16 @@ copient dans ce terminal, une ligne après l'autre, puis *Entrée*.
 
 ## 2. Récupérer et installer le projet
 
-Dans le terminal :
+Dans le terminal, aller dans le dossier où vous rangez vos projets (`cd chemin/du/dossier`), puis :
 
 ```bash
-mkdir -p ~/scripts-jupyter
-cd ~/scripts-jupyter
 git clone https://github.com/FelixBesancon/Garonne_numerique.git garonne-numerique
 cd garonne-numerique
 pip install --user -r requirements.txt
 ```
+
+Le projet est alors dans le sous-dossier `garonne-numerique`. Dans la suite, « le dossier du projet »
+désigne ce dossier (par exemple `~/scripts-jupyter/garonne-numerique`).
 
 La dernière commande installe les bibliothèques Python du projet (quelques minutes). Si elle affiche
 des avertissements en jaune, ce n'est pas grave ; une ligne rouge `ERROR` l'est.
@@ -68,12 +69,12 @@ compte : il n'est jamais envoyé sur GitHub ni GitLab.
 Dans le terminal, depuis le dossier du projet :
 
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 cp .env.exemple .env
 ```
 
 Pour l'ouvrir : le navigateur de fichiers de Jupyter cache les fichiers qui commencent par un point.
-Utiliser le menu *File → Open from Path…* et taper `scripts-jupyter/garonne-numerique/.env`.
+Utiliser le menu *File → Open from Path…* et taper le chemin du fichier depuis votre dossier personnel,
+par exemple `scripts-jupyter/garonne-numerique/.env`.
 
 Les valeurs par défaut conviennent si vous rangez tout aux emplacements de ce guide. Les lignes à
 regarder :
@@ -238,8 +239,9 @@ dont il vient pour être refait.
 
 Quand une nouvelle version est disponible sur GitHub :
 
+Depuis le dossier du projet :
+
 ```bash
-cd ~/scripts-jupyter/garonne-numerique
 git pull
 pip install --user -r requirements.txt
 ```
@@ -267,7 +269,7 @@ git pull
 | « Aucune simulation complète de Gironde XL » (notebook 3) | faire l'étape 7 (les deux fichiers 2D et 3D) |
 | « La simulation du parent ne couvre pas la période » | déposer la simulation qui commence la veille, ou décaler le début |
 | « Pas d'observation SHOM… saisir les écarts » | période sans observation (prévision) : cocher « Saisir les écarts » |
-| `ModuleNotFoundError: garonne` | le notebook a été copié hors du projet : l'ouvrir depuis `~/scripts-jupyter/garonne-numerique/` |
+| `ModuleNotFoundError: garonne` | le notebook a été copié hors du projet : l'ouvrir depuis le dossier du projet |
 | Le bouton d'export reste grisé | un contrôle est rouge : le tableau des contrôles dit lequel et pourquoi |
 | Un rapport s'ouvre en texte brut | clic droit, *Open in New Browser Tab* |
 | Autre erreur | copier le message d'erreur complet (la dernière ligne rouge et celles au-dessus) et l'envoyer à Félix |
