@@ -209,6 +209,41 @@ def test_chaine_complete(parent, tmp_path):
     assert chaine.lancer(fond, ZONE, "economique").dossier != d
 
 
+def test_fond_a_plusieurs_methodes(parent, tmp_path):
+    """Fond exporté avec plusieurs méthodes (11/12/2026) : le maillage choisit la sienne, et la note."""
+    ancien = _fond_export(tmp_path)
+    grille = pd.read_parquet(ancien.chemin("bathy_globale.parquet"))
+    e = exports.creer("fonds", "methodes", {}, {"date_cible": "2026-12-02", "resolution_m": 5.0})
+    (e.dossier / "grille_emprise").mkdir()
+    grille.to_parquet(e.dossier / "grille_emprise" / "grille_emprise.parquet", index=False)
+    # points bruts : quatre sondages par carré, autour du centre
+    decal = np.array([[-1, -1], [1, -1], [-1, 1], [1, 1]], float)
+    cx, cy = np.floor(grille.x / 5) * 5 + 2.5, np.floor(grille.y / 5) * 5 + 2.5     # dans le même carré
+    bruts = pd.concat([grille.assign(x=cx + dx, y=cy + dy) for dx, dy in decal], ignore_index=True)
+    bruts["famille"] = bruts["priorite"].map(tailles.PRIORITE_FAMILLE)
+    (e.dossier / "bruts_emprise").mkdir()
+    bruts.drop(columns="priorite").to_parquet(e.dossier / "bruts_emprise" / "bruts_emprise.parquet", index=False)
+    (e.dossier / exports.RAPPORT).write_text("<html></html>")
+    e.manifeste.update(bilan_controles="ok", methode_maillage="grille_emprise", methodes={
+        n: {"fichiers": {"parquet": f"{n}/{n}.parquet"}} for n in ("bruts_emprise", "grille_emprise")})
+    e.ecrire_manifeste()
+    ap_g = chaine.apercu(e, ZONE)
+    ap_b = chaine.apercu(e, ZONE, methode="bruts_emprise")
+    assert ap_g.fond.attrs["methode"] == "grille_emprise" and ap_b.fond.attrs["methode"] == "bruts_emprise"
+    assert len(ap_b.fond) == 4 * len(ap_g.fond)
+    assert ap_b.surfaces_m2 == pytest.approx(ap_g.surfaces_m2, rel=0.01)    # surfaces comptées par carré (au bord du domaine près)
+    rg = chaine.exporter(chaine.calculer(ap_g, tailles.prereglage("economique"), "economique"))
+    rb = chaine.exporter(chaine.calculer(ap_b, tailles.prereglage("economique"), "economique"))
+    assert rg.dossier != rb.dossier
+    mb = exports.ouvrir(rb.dossier).manifeste
+    assert mb["reglages"]["methode_fond"] == "bruts_emprise" and mb["fond"]["methode"] == "bruts_emprise"
+    assert ctl.exportable(rb.controles), ctl.texte(rb.controles)
+    with pytest.raises(ValueError):
+        chaine.apercu(e, ZONE, methode="grille_aucune")
+    # un fond d'avant le 11/12/2026 se lit toujours (bathy_globale), sans méthode notée
+    assert chaine.apercu(ancien, ZONE).fond.attrs["methode"] is None
+
+
 def test_zone_hors_fleuve(parent, tmp_path):
     fond = _fond_export(tmp_path)
     loin = domaines.Zone("loin", "Loin", X0 + 50_000, Y0 + 50_000, CAP, -500, 500, 500)

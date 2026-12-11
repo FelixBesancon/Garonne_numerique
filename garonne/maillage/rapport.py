@@ -33,6 +33,8 @@ def ecrire(resultat, export: exports.Export) -> None:
     angles = m.angles_min()
     bilan = ctl.bilan(resultat.controles)
     parts = f.parts()
+    methode = resultat.apercu.fond.attrs.get("methode")
+    methode_fond = f", méthode <code>{escape(methode)}</code>" if methode else ""
 
     chiffres = _tableau([
         ("Zone", f"{z.nom} ({z.id})"),
@@ -74,7 +76,7 @@ def ecrire(resultat, export: exports.Export) -> None:
     origines = "".join(f"<li>{k} : {escape(v)}</li>" for k, v in fond_mod.LIBELLES_ORIGINE.items())
     contenu = f"""
 <p><b>Export</b> <code>{escape(export.dossier.name)}</code> (identifiant {escape(export.id)}),
-fait à partir du fond <a href="{escape(lien_fond)}">{escape(fond_export.dossier.name)}</a>.</p>
+fait à partir du fond <a href="{escape(lien_fond)}">{escape(fond_export.dossier.name)}</a>{methode_fond}.</p>
 <h2>Contrôles avant export {ctl.VOYANTS[bilan]}</h2>{ctl.tableau_html(resultat.controles)}
 <h2>Chiffres clés</h2>{chiffres}
 <h2>Réglages</h2>{reglages}

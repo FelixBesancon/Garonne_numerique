@@ -68,6 +68,7 @@ def comparer_grilles(ancienne: pd.DataFrame, nouvelle: pd.DataFrame, tolerance_m
 def comparer(dossier_ancien: Path, date_cible: str, dossier_socle: Path | None = None, **reglages) -> dict:
     """Lance les deux chaînes sur les mêmes levés et compare leurs grilles."""
     config_ancien, chaine_ancien = _ancien(dossier_ancien)
+    from garonne import exports
     from garonne.fond import chaine, config
 
     temporaire = Path(tempfile.mkdtemp(prefix="comparaison_fond_"))
@@ -82,7 +83,7 @@ def comparer(dossier_ancien: Path, date_cible: str, dossier_socle: Path | None =
     nouveau = chaine.lancer(date_cible, **reglages)
 
     bilan = comparer_grilles(pd.read_parquet(ancien.dossier / "bathy_globale.parquet"),
-                             pd.read_parquet(nouveau.dossier / "bathy_globale.parquet"))
+                             chaine.lire_methode(exports.ouvrir(nouveau.dossier)))   # grille_priorite_carre par défaut
     sel_a = ancien.selection[["famille", "zone_projet", "statut", "date_mesure"]].astype(str)
     sel_n = nouveau.selection[["famille", "zone_projet", "statut", "date_mesure"]].astype(str)
     bilan["selection_identique"] = sel_a.reset_index(drop=True).equals(sel_n.reset_index(drop=True))

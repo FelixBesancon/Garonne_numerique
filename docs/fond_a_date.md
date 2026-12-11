@@ -14,14 +14,57 @@ pour chaque zone, le levé le plus pertinent.
 
 1. **Catalogue** : réunir tous les levés des sources choisies (socle Giros, et Vigie en option), sans doublon.
 2. **Sélection** : pour la date choisie, retenir un levé par zone (le plus récent avant la date).
-3. **Assemblage** : fusionner les levés retenus sur une grille de 5 m (souilles > chenal > généraux).
-4. **Lissage** : adoucir les petites marches entre levés voisins d'âges différents.
+3. **Méthodes d'export** : une ou plusieurs, au choix. Points bruts ou grille de 5 m, avec ou sans
+   exclusion des levés secondaires (souilles > chenal > généraux), voir « Les méthodes d'export ».
+4. **Lissage** (grilles seulement) : adoucir les petites marches entre levés voisins d'âges différents.
 5. **Recouvrement** : comparer les levés là où ils se superposent (contrôle qualité).
 
-Résultat : `bathy_globale.xyz` / `.parquet`, un manifeste, un tableau de bord (`rapport.html`), une carte
-interactive des levés et des rapports HTML, dans un dossier d'export daté. En option (case décochée par
-défaut) : `sondages_bruts.xyz` / `.parquet`, les sondages des levés retenus un par un, avant l'assemblage
-en grille (voir « Les étapes », point 2).
+Résultat : un sous-dossier par méthode (`<methode>/<methode>.xyz` / `.parquet`), un manifeste, un tableau
+de bord (`rapport.html`), une carte interactive des levés et des rapports HTML communs, dans un dossier
+d'export daté. Par défaut, une seule méthode : `grille_priorite_carre`, la grille historique
+(l'ancien `bathy_globale`).
+
+## Les méthodes d'export
+
+Une méthode combine deux choix. Une seule exécution produit toutes les méthodes cochées : la sélection
+des levés, les contrôles et les rapports sont communs.
+
+**Axe 1, la représentation**
+- `bruts` : les sondages d'origine, un point par mesure, **jamais modifiés** (ni moyenne, ni lissage).
+  Colonnes du Parquet : `x, y, z, famille, zone_projet, date_mesure, origine, identifiant`.
+- `grille` : carrés de 5 m (2,5 ou 10 m au choix), z = moyenne des sondages gardés dans le carré,
+  **sans interpolation** (un carré sans sondage n'existe pas). Colonnes : `x, y, z, priorite`.
+
+**Axe 2, l'exclusion des levés secondaires** (ordre de priorité : souilles > chenal > généraux)
+- `aucune` : on garde tout ;
+- `priorite_carre` : dans chaque carré, seule la famille prioritaire qui y a des sondages est gardée ;
+- `emprise` : tout point ou carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est
+  retiré (voir « Les étapes », point 3).
+
+| Méthode | Contenu |
+|---|---|
+| `bruts_aucune` | tous les sondages des levés retenus (ex-« sondages bruts ») |
+| `bruts_priorite_carre` | les sondages, sauf ceux d'une famille secondaire dans un carré où une famille prioritaire a des sondages |
+| `bruts_emprise` | les sondages, sauf ceux d'un levé secondaire dans l'emprise d'un levé prioritaire (simple filtrage) |
+| `grille_aucune` | moyenne de tous les sondages du carré, toutes familles confondues |
+| `grille_priorite_carre` | **par défaut** : moyenne des sondages de la famille prioritaire du carré (ex-`bathy_globale`, identique à NOUVEAU_bathymetrie) |
+| `grille_emprise` | comme `grille_priorite_carre`, sans les carrés d'un levé secondaire dans l'emprise d'un levé prioritaire (ex-« masquage ») |
+
+Le **lissage** des raccords ne s'applique qu'aux grilles. Pour `bruts_emprise`, l'emprise d'un levé est
+calculée sur les carrés que couvrent ses sondages ; pour `grille_emprise`, sur les carrés qu'il a gardés
+dans la grille par priorité (comme le masquage d'avant) : les deux ne diffèrent que là où un levé
+secondaire a lui-même été recouvert par un levé prioritaire.
+
+Les contrôles et le rapport d'assemblage (cotes, répartition, lissage, frontières) décrivent une grille de
+**référence** : la première grille demandée, ou `grille_priorite_carre` si seuls des points bruts sont
+demandés (calculée alors pour les contrôles, sans être exportée). Le manifeste liste les méthodes
+produites (`methodes`) et celle proposée pour le maillage (`methode_maillage`, la première grille).
+
+Les méthodes demandées entrent dans l'identifiant de l'export : une autre liste crée un autre dossier, si
+bien qu'un maillage ne perd jamais son fond. Le notebook 2 propose une ligne par fond et par méthode.
+
+Les exports d'avant le 11/12/2026 (`bathy_globale` à la racine, et éventuellement `sondages_bruts`)
+restent lisibles par le notebook 2.
 
 ## Démarrage rapide
 
@@ -111,10 +154,11 @@ garonne-numerique/
         ├── guide_parametres.html          ← comprendre les paramètres (schémas, valeurs de ce fond)
         ├── carte_emprises.html            ← carte interactive des levés et des alertes
         ├── rapport_selection.html / rapport_assemblage.html
-        ├── bathy_globale.xyz / .parquet   ← le résultat (moyenne par carré)
-        ├── sondages_bruts.xyz / .parquet  ← (option, décochée par défaut) les sondages des levés
-        │                                    retenus, un point par mesure, avant l'assemblage en grille
-        ├── selection.csv / frontieres.csv / recouvrements.csv
+        ├── <methode>/                     ← un sous-dossier par méthode d'export, par exemple :
+        │   ├── <methode>.xyz / .parquet   ←   le résultat de cette méthode
+        │   ├── masquage.csv               ←   (méthodes « emprise ») ce qui a été retiré, par levé
+        │   └── frontieres.csv             ←   (grilles lissées) le bilan des frontières
+        ├── selection.csv / recouvrements.csv
         └── parametres.json                ← réglages utilisés (pour refaire à l'identique)
 ```
 
@@ -156,24 +200,19 @@ confiance fondé sur la fréquence des levés, la densité des lignes et l'âge 
 
 1. **Sélection** : pour chaque zone, le levé le plus récent avant la date cible
    (mode `STRICT_ANTE`, recommandé ; deux autres modes autorisent un levé postérieur, avec alerte).
-2. **Grille par priorité** (identique à l'ancien projet) : carrés de 5 m par défaut (2,5 ou 10 m au choix
-   dans le formulaire ; la parité avec l'ancien projet n'est garantie qu'à 5 m) ; dans chaque carré,
-   seule la famille prioritaire est gardée (voir « Ordre de priorité » ci-dessous), Z = moyenne.
-   Seuls les carrés contenant un sondage existent (**pas d'interpolation**).
-   Pour retrouver le semis exact plutôt que cette moyenne par carré, cocher **« Exporter aussi les
-   sondages bruts »** dans le formulaire : `sondages_bruts.xyz` / `.parquet` (un point par mesure,
-   colonnes `x, y, z, famille, zone_projet, date_mesure, origine, identifiant`). Ils sont pris **avant le
-   masquage et le lissage** : si le masquage est coché, ils gardent les points des levés secondaires retirés
-   de `bathy_globale`. N'affecte ni le calcul ni l'identifiant de l'export : ce n'est qu'un fichier de
-   plus (`assemblage.exporter_points`).
-3. **Masquage des levés secondaires** (option, décochée par défaut, refaite le 11/12/2026) : tout
-   carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est retiré du résultat
+2. **Grille par priorité** (méthode `grille_priorite_carre`, identique à l'ancien projet) : carrés de 5 m
+   par défaut (2,5 ou 10 m au choix dans le formulaire ; la parité avec l'ancien projet n'est garantie qu'à
+   5 m) ; dans chaque carré, seule la famille prioritaire est gardée (voir « Ordre de priorité »
+   ci-dessous), Z = moyenne. Seuls les carrés contenant un sondage existent (**pas d'interpolation**).
+   Les autres méthodes (« Les méthodes d'export » ci-dessus) partent des mêmes sondages.
+3. **Exclusion par emprise** (méthodes `grille_emprise` et `bruts_emprise`, ex-« masquage ») : tout
+   carré ou point d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est retiré du résultat
    (généraux sous le chenal ou sous une souille, chenal sous une souille). L'emprise d'un levé est la
    zone qu'il couvre, trous entre ses lignes de sondage compris : ses carrés sont élargis du
    **comblement entre lignes** (25 m par défaut), puis resserrés d'autant (trous de moins de 50 m
    comblés, sans déborder vers l'extérieur ; au bout des lignes, l'emprise s'arrête à quelques mètres
    près). Indépendant du lissage et de l'écart de profondeur.
-4. **Lissage des transitions** : le long des frontières entre un levé secondaire et un levé
+4. **Lissage des transitions** (grilles seulement) : le long des frontières entre un levé secondaire et un levé
    prioritaire, les petites marches sont adoucies sur une bande de **100 m**.
    - Seul le levé secondaire est modifié.
    - Les marches de **plus de 1 m** sont du vrai relief (berges, talus) : laissées intactes.

@@ -39,7 +39,18 @@ def controler(resultat) -> list[Controle]:
         return liste
     surface = len(g) * p["resolution_m"] ** 2 / 1e6
     nb = f"{len(g):,}".replace(",", " ")
-    liste.append(Controle("Carrés produits", OK, f"{nb} carrés de {p['resolution_m']:g} m, environ {surface:.1f} km²"))
+    liste.append(Controle("Carrés produits", OK, f"{nb} carrés de {p['resolution_m']:g} m, environ {surface:.1f} km²"
+                          + (f" (grille {p['methode_reference']})" if p.get("methode_reference") else "")))
+
+    # 1bis. Chaque méthode d'export a des données (ajout du 11/12/2026)
+    methodes = getattr(resultat, "methodes", None) or {}
+    if methodes:
+        vides = [n for n, m in methodes.items() if m.donnees.empty]
+        detail = " ; ".join(f"{n} : {len(m.donnees):,} {'points' if n.startswith('bruts') else 'carrés'}".replace(",", " ")
+                            + (f" ({m.retires:,} retirés)".replace(",", " ") if m.retires else "")
+                            for n, m in methodes.items())
+        liste.append(Controle("Méthodes d'export", BLOQUANT if vides else OK,
+                              detail + (f" ; vide(s) : {', '.join(vides)}" if vides else "")))
 
     # 2. Les sources demandées ont toutes été lues
     indispo = p.get("sources_indisponibles") or {}

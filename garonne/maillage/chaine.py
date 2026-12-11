@@ -61,11 +61,19 @@ def _parent(chemin: str):
     return s.x[:n], s.y[:n], s.lire("BOTTOM", 0)[:n]
 
 
-def charger_fond(export: exports.Export) -> pd.DataFrame:
-    """Les carrés d'un fond exporté (étape 1), avec leur famille."""
-    grille = pd.read_parquet(export.chemin("bathy_globale.parquet"))
-    grille["famille"] = grille["priorite"].map(tailles.PRIORITE_FAMILLE)
+def charger_fond(export: exports.Export, methode: str | None = None) -> pd.DataFrame:
+    """Les carrés (ou les points bruts) d'un fond exporté (étape 1), avec leur famille.
+
+    methode : une méthode d'export du fond (depuis le 11/12/2026, voir garonne/fond/methodes.py) ; par
+    défaut celle que le fond propose pour le maillage. Un fond plus ancien n'a que bathy_globale.
+    """
+    from garonne.fond.chaine import lire_methode
+    grille = lire_methode(export, methode)
+    if "famille" not in grille:
+        grille["famille"] = grille["priorite"].map(tailles.PRIORITE_FAMILLE)
     grille.attrs["resolution_m"] = float(export.manifeste.get("reglages", {}).get("resolution_m", 5.0))
+    noms = list(export.manifeste.get("methodes", {}))
+    grille.attrs["methode"] = (methode or export.manifeste.get("methode_maillage") or noms[0]) if noms else None
     return grille
 
 
@@ -93,17 +101,21 @@ class Apercu:
 
 
 def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path | None = None,
-           fond: pd.DataFrame | None = None) -> Apercu:
+           fond: pd.DataFrame | None = None, methode: str | None = None) -> Apercu:
     """Découpe le domaine et calcule les surfaces par famille (quelques secondes, rien n'est écrit)."""
     chemin_parent = str(chemin_parent or geometrie_parent())
     eau = domaines.contour_parent(chemin_parent)
     domaine = domaines.decouper(zone, eau)
-    fond = charger_fond(fond_export) if fond is None else fond
+    fond = charger_fond(fond_export, methode) if fond is None else fond
     r = fond.attrs.get("resolution_m", 5.0)
     xmin, ymin, xmax, ymax = domaine.polygone.bounds
     proche = fond[(fond.x >= xmin) & (fond.x <= xmax) & (fond.y >= ymin) & (fond.y <= ymax)]
     dedans = proche[shapely.contains_xy(domaine.polygone, proche.x.to_numpy(), proche.y.to_numpy())]
-    surfaces = {f: float((dedans["famille"] == f).sum() * r * r) for f in tailles.FAMILLES}
+    # surface sondée par famille : carrés de r m distincts (une grille a un point par carré, des points
+    # bruts en ont souvent plusieurs)
+    cellules = pd.DataFrame({"i": np.floor(dedans.x.to_numpy() / r), "j": np.floor(dedans.y.to_numpy() / r),
+                             "famille": dedans["famille"].to_numpy()}).drop_duplicates()
+    surfaces = {f: float((cellules["famille"] == f).sum() * r * r) for f in tailles.FAMILLES}
     surfaces["rives"] = max(0.0, domaine.polygone.area - sum(surfaces.values()))
     # grille régulière d'environ 50 000 points dans le domaine, pour l'estimation du nombre de nœuds
     pas = max(2.0, float(np.sqrt(domaine.polygone.area / 50_000)))
@@ -213,6 +225,9 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
     reglages = {"zone": z.en_dict(), "prereglage": resultat.prereglage, "finesse": resultat.finesse.en_dict(),
                 "geometrie_parent": {"fichier": parent.name, "octets": parent.stat().st_size}}
     fond_id = resultat.apercu.fond_export.id
+    methode = resultat.apercu.fond.attrs.get("methode")
+    if methode:          # fond à plusieurs méthodes : la méthode fait partie du maillage
+        reglages["methode_fond"] = methode
     export = exports.creer(ETAPE, nom_export(resultat), entrees={"fond": fond_id}, reglages=reglages)
     dossier = export.dossier
     origine = (int(np.floor(m.x.min())), int(np.floor(m.y.min())))
@@ -238,7 +253,8 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
         frontieres_liquides=resultat.frontieres,
         sections={"amont": list(resultat.domaine.section_amont.coords), "aval": list(resultat.domaine.section_aval.coords)},
         origine_coordonnees=origine,
-        fond={"id": fond_id, "dossier": str(resultat.apercu.fond_export.dossier), "parts_origine": f.parts()},
+        fond={"id": fond_id, "dossier": str(resultat.apercu.fond_export.dossier), "methode": methode or "bathy_globale",
+              "parts_origine": f.parts()},
         fichiers={"geometrie": "geometrie.slf", "conditions": "conditions.cli", "controle_fond": "controle_fond.slf",
                   "domaine": "domaine.geojson", "rapport": exports.RAPPORT},
         controles=[c.en_dict() for c in resultat.controles],
@@ -253,10 +269,10 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
 
 
 def lancer(fond_export: exports.Export, zone: domaines.Zone, prereglage: str = "standard",
-           finesse: tailles.Finesse | None = None) -> Resultat:
+           finesse: tailles.Finesse | None = None, methode: str | None = None) -> Resultat:
     """Aperçu, maillage et export d'un coup (pour un script ou un test)."""
     finesse = finesse or tailles.prereglage(prereglage)
-    return exporter(calculer(apercu(fond_export, zone), finesse, prereglage))
+    return exporter(calculer(apercu(fond_export, zone, methode=methode), finesse, prereglage))
 
 
 def ouvrir(dossier: Path | str) -> dict:

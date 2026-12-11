@@ -109,7 +109,8 @@ def _section_reglages(p, chiffres):
         ("Lissage des transitions", "oui" if p["lisser"] else "non", "#lissage"),
         ("Largeur de transition", f"{p['bande_m']:g} m" if p["lisser"] else "–", "#lissage"),
         ("Relief au-delà de", f"{p['ecart_max_m']:g} m" if p["lisser"] else "–", "#relief"),
-        ("Masquage des levés secondaires", "oui" if p.get("masquer") else "non", "#masquage"),
+        *([("Méthodes d'export", ", ".join(p["methodes"]), "#methodes")] if p.get("methodes") else []),
+        ("Masquage des levés secondaires (emprise)", "oui" if p.get("masquer") else "non", "#masquage"),
         ("Comblement entre lignes (emprise)", f"{p['comblement_m']:g} m" if p.get("masquer") else "–", "#masquage"),
         ("Seuil d'alerte (écart)", f"{assemblage.SEUIL_ALERTE_M:g} m", "#alertes"),
         ("Surface minimale pour une alerte", f"{assemblage.SURFACE_MIN_M2:g} m², soit {assemblage.carres_minimum(r)} carrés", "#alertes"),
@@ -448,8 +449,9 @@ def _vue_masquage(p):
 def _section_masquage(p, chiffres):
     titre = '<h2 id="masquage">7bis. Le masquage des levés secondaires</h2>'
     explication = f"""<p>Le masquage applique une règle simple : <b>là où un levé prioritaire passe, seul lui décrit le fond</b>.
-            Tout carré d'un levé secondaire situé dans l'<b>emprise</b> d'un levé prioritaire est retiré du résultat
-            (généraux sous le chenal ou sous une souille, chenal sous une souille).</p>
+            Tout carré (méthode <code>grille_emprise</code>) ou tout point (méthode <code>bruts_emprise</code>) d'un levé
+            secondaire situé dans l'<b>emprise</b> d'un levé prioritaire est retiré du résultat (généraux sous le chenal
+            ou sous une souille, chenal sous une souille).</p>
             <ul><li><b>Emprise d'un levé</b> : la zone qu'il couvre, trous entre ses lignes de sondage compris. On élargit
             chaque carré du levé de <span class="val">{p['comblement_m']:g} m</span> (le <b>comblement entre lignes</b>),
             puis on resserre le tout d'autant : les trous de moins de {2 * p['comblement_m']:g} m entre deux lignes sont
@@ -466,7 +468,24 @@ def _section_masquage(p, chiffres):
                 + _vue_masquage({**p, "comblement_m": p.get("comblement_m", 25.0)}) + explication)
     return (titre + _vue_masquage(p) + explication +
             f"""<p>Cet assemblage : <b class="val">{chiffres['carres_masques']}</b> carrés masqués (détail par levé :
-            <code>masquage.csv</code> et rapport d'assemblage).</p>""")
+            <code>masquage.csv</code> de chaque méthode « emprise » et rapport d'assemblage).</p>""")
+
+
+def _section_methodes(p):
+    """Les six méthodes d'export (ajout du 11/12/2026)."""
+    from garonne.fond import methodes as meth
+    demandees = set(p.get("methodes") or [])
+    corps = "".join(
+        f"<tr><td><code>{m}</code>{' <b class=\"val\">(exportée)</b>' if m in demandees else ''}</td>"
+        f"<td>{escape(meth.REPRESENTATIONS[meth.decomposer(m)[0]])}</td><td>{escape(meth.EXCLUSIONS[meth.decomposer(m)[1]])}</td>"
+        f"<td>{escape(meth.EXPLICATIONS[m])}</td></tr>" for m in meth.METHODES)
+    return ('<h2 id="methodes">Les méthodes d\'export</h2>'
+            "<p>Un même assemblage peut être exporté de plusieurs façons, une par sous-dossier. Une méthode combine "
+            "deux choix : la <b>représentation</b> (les points de sondage d'origine, ou des carrés qui en font la "
+            "moyenne) et l'<b>exclusion des levés secondaires</b> (aucune, par carré, ou dans toute l'emprise d'un levé "
+            "prioritaire). Le <b>lissage</b> ne s'applique qu'aux grilles : les points bruts ne sont jamais modifiés.</p>"
+            "<table><thead><tr><th>Méthode</th><th>Représentation</th><th>Exclusion</th><th>Contenu</th></tr></thead>"
+            f"<tbody>{corps}</tbody></table>")
 
 
 def _coupe_relief(p):
@@ -671,13 +690,13 @@ def page(parametres: dict, sel: pd.DataFrame, grille: pd.DataFrame,
     p = parametres
     sommaire = " · ".join(f'<a href="#{a}">{t}</a>' for a, t in [
         ("sources", "Sources"), ("principe", "Principe"), ("carres", "Taille des carrés"), ("selection", "Sélection"),
-        ("priorite", "Priorité"), ("frontiere", "Frontière / recouvrement"), ("lissage", "Lissage"),
+        ("priorite", "Priorité"), ("methodes", "Méthodes d'export"), ("frontiere", "Frontière / recouvrement"), ("lissage", "Lissage"),
         ("masquage", "Masquage"), ("relief", "Relief"), ("alertes", "Alertes"), ("reference", "Zéro d'étiage"),
         ("lexique", "Lexique")])
     contenu = "".join([
         f'<p class="sommaire">{sommaire}</p>',
         _section_reglages(p, chiffres), _section_sources(p), _section_principe(p["resolution_m"]),
-        _section_carres(p["resolution_m"]), _section_selection(p), _section_priorite(),
+        _section_carres(p["resolution_m"]), _section_selection(p), _section_priorite(), _section_methodes(p),
         _section_frontiere(p, chiffres), _section_lissage(p, chiffres), _section_masquage(p, chiffres),
         _section_relief(p, chiffres), _section_alertes(p, paires), _section_reference(), _section_lexique(),
     ])

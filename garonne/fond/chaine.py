@@ -1,8 +1,8 @@
 """
 chaine.py : la chaîne complète, de la date cible à l'export du fond.
 
-    catalogue -> sélection -> chargement des points -> assemblage -> masquage -> lissage -> recouvrements
-              -> contrôles -> (aperçu dans le notebook) -> export
+    catalogue -> sélection -> chargement des points -> méthodes d'export (bruts / grille, exclusion des
+              levés secondaires, lissage des grilles) -> recouvrements -> contrôles -> (aperçu) -> export
 
 Repris de NOUVEAU_bathymetrie/bathymetrie/chaine.py. Le calcul et l'écriture sont maintenant
 séparés, pour afficher un aperçu et les contrôles AVANT d'écrire quoi que ce soit :
@@ -12,18 +12,21 @@ séparés, pour afficher un aperçu et les contrôles AVANT d'écrire quoi que c
     chaine.lancer(date_cible, ...)                 # les deux d'un coup (comme avant)
 
 Un export est rangé dans <données>/exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/ :
-    bathy_globale.parquet / .xyz   le résultat (profondeur en m sous le zéro hydrographique)
+    <methode>/<methode>.parquet / .xyz   le résultat de chaque méthode demandée (profondeur en m sous le
+                                   zéro hydrographique), avec masquage.csv (exclusion par emprise) et
+                                   frontieres.csv (lissage) ; voir methodes.py
     manifeste.json                 d'où vient le fond, réglages, contrôles (lu par les notebooks suivants)
     rapport.html                   le tableau de bord : à ouvrir en premier, liens vers tout le reste
     guide_parametres.html          « Comprendre les paramètres »
     carte_emprises.html            la carte interactive des levés
     rapport_selection.html         le levé retenu pour chaque zone, et pourquoi
     rapport_assemblage.html        cotes, répartition, lissage, frontières, recouvrements
-    selection.csv, frontieres.csv, recouvrements.csv, masquage.csv, parametres.json
-    sondages_bruts.parquet / .xyz  (optionnel) les sondages des levés retenus, un point par mesure,
-                                    AVANT l'assemblage en grille (pas de moyenne par carré)
+    selection.csv, recouvrements.csv, parametres.json
 
-L'identifiant <id> dépend des réglages et des levés retenus : relancer la même date avec les mêmes
+Avant le 11/12/2026, le résultat était bathy_globale.parquet / .xyz à la racine (aujourd'hui la méthode
+grille_priorite_carre, ou grille_emprise avec le masquage) : ces exports restent lisibles.
+
+L'identifiant <id> dépend des réglages, des méthodes demandées et des levés retenus : relancer la même date avec les mêmes
 réglages et les mêmes levés remplace l'export ; changer un réglage en crée un autre, à côté.
 """
 
@@ -37,7 +40,7 @@ import pandas as pd
 
 from garonne import controles as ctl
 from garonne import exports
-from garonne.fond import assemblage, catalogue, config, rapports, recouvrement, selection
+from garonne.fond import assemblage, catalogue, config, methodes as meth, rapports, recouvrement, selection
 from garonne.fond.controles import controler
 
 ETAPE = "fonds"
@@ -54,6 +57,7 @@ class Resultat:
     points: pd.DataFrame | None = None
     masquage: pd.DataFrame = field(default_factory=pd.DataFrame)
     controles: list = field(default_factory=list)
+    methodes: dict = field(default_factory=dict)     # {nom: methodes.Methode}, les méthodes à exporter
     dossier: Path | None = None
     fichiers: dict = field(default_factory=dict)
 
@@ -82,20 +86,27 @@ def calculer(
     lisser: bool = True,
     bande_m: float = assemblage.BANDE_M,
     ecart_max_m: float = assemblage.ECART_MAX_M,
-    masquer: bool = False,
+    masquer: bool | None = None,
     comblement_m: float = assemblage.COMBLEMENT_M,
     resolution_m: float = assemblage.RESOLUTION_M,
     sources: str = catalogue.SOURCE_DEFAUT,
+    methodes: list[str] | None = None,
 ) -> Resultat:
     """Calcule le fond à une date, sans rien écrire sur le disque.
 
     sources : d'où viennent les levés, une clé de catalogue.CHOIX_SOURCES (par défaut le socle Giros).
-    masquer : retirer les carrés des levés secondaires situés dans l'emprise d'un levé prioritaire
-        (ex. généraux sous le chenal ou sous une souille). Indépendant du lissage.
+    methodes : les méthodes d'export (voir methodes.py), par exemple ["bruts_emprise", "grille_emprise"] ;
+        par défaut ["grille_priorite_carre"] (le comportement historique). Le lissage ne touche que les grilles.
+    masquer : ancien réglage, gardé pour les scripts : sans « methodes », masquer=True équivaut à
+        ["grille_emprise"] et masquer=False à ["grille_priorite_carre"].
     comblement_m : pour définir l'emprise d'un levé, les trous de moins de 2 × comblement_m entre ses
         lignes de sondage sont comblés (25 m par défaut : lignes espacées jusqu'à 50 m).
     """
     catalogue.verifier_sources(sources)     # erreur claire si la clé est inconnue (avant tout calcul)
+    if methodes is None:
+        methodes = ["grille_emprise"] if masquer else list(meth.DEFAUT)
+    methodes = meth.normaliser(methodes)
+    ref = meth.reference(methodes)
     date_cible = pd.Timestamp(date_cible).date()
     print(f"═══ Assemblage au {date_cible:%d/%m/%Y} – {catalogue.LIBELLES_SOURCES[sources]} – mode {mode} "
           f"– carrés de {resolution_m:g} m ═══")
@@ -110,26 +121,18 @@ def calculer(
     if retenus.empty:
         raise RuntimeError("Aucun levé utilisable à cette date avec ce mode.")
 
-    # 3. Points + assemblage
+    # 3. Points, puis chaque méthode d'export (assemblage, exclusion des levés secondaires, lissage)
     points = catalogue.charger_points(retenus)
-    grille = assemblage.assembler(points, resolution_m=resolution_m)
+    produites = meth.produire(points, methodes + ([ref] if ref not in methodes else []), resolution_m, lisser,
+                              bande_m, ecart_max_m, comblement_m)
+    for nom, m in produites.items():
+        print(f"Méthode {nom} : {len(m.donnees):,} {meth.unite(nom)}".replace(",", " ")
+              + (f", {m.retires:,} retirés".replace(",", " ") if m.retires else "")
+              + (f", {int(m.donnees['lisse'].sum())} carrés lissés" if "lisse" in m.donnees else "")
+              + ("" if nom in methodes else " (référence des contrôles, non exportée)"))
+    reference = produites[ref]
+    grille, masquage, frontieres = reference.donnees, reference.masquage, reference.frontieres
     assemblage.resumer(grille)
-
-    # 4. Masquage des levés secondaires sous l'emprise des levés prioritaires (au choix)
-    masquage = pd.DataFrame()
-    if masquer:
-        grille, masquage = assemblage.masquer_emprises(grille, comblement_m=comblement_m, resolution_m=resolution_m)
-        nb = int(masquage["carres_masques"].sum()) if not masquage.empty else 0
-        print(f"Masquage : {nb} carrés de levés secondaires retirés (comblement entre lignes {comblement_m:g} m)")
-
-    # 5. Lissage des transitions (au choix) : ne touche que les vraies frontières qui restent
-    frontieres = pd.DataFrame()
-    if lisser:
-        grille, frontieres = assemblage.lisser_transitions(grille, bande_m=bande_m, ecart_max_m=ecart_max_m,
-                                                           resolution_m=resolution_m)
-        nb_alertes = int(frontieres["alerte"].sum()) if not frontieres.empty else 0
-        print(f"Lissage : {int(grille['lisse'].sum())} carrés lissés"
-              + f", correction max {grille['dz'].abs().max():.2f} m, {nb_alertes} frontière(s) en alerte")
 
     # 6. Recouvrements (contrôle qualité : comparer les levés là où ils se superposent)
     paires = recouvrement.analyser(points, resolution_m=resolution_m)
@@ -137,7 +140,9 @@ def calculer(
 
     parametres = dict(
         date_cible=str(date_cible), sources=sources, mode=mode, lisser=lisser, bande_m=bande_m,
-        ecart_max_m=ecart_max_m, masquer=masquer, comblement_m=comblement_m, resolution_m=resolution_m,
+        ecart_max_m=ecart_max_m, masquer=any(m.endswith("_emprise") for m in methodes),
+        comblement_m=comblement_m, resolution_m=resolution_m,
+        methodes=methodes, methode_reference=ref,
         carres_masques=int(masquage["carres_masques"].sum()) if not masquage.empty else 0,
         surface_carre_m2=resolution_m ** 2, surface_min_alerte_m2=assemblage.SURFACE_MIN_M2,
         carres_min_alerte=assemblage.carres_minimum(resolution_m),
@@ -148,7 +153,9 @@ def calculer(
         genere_le=datetime.now(config.FUSEAU).isoformat(timespec="seconds"),
         nb_leves_catalogue=len(cat), nb_carres=len(grille),
     )
-    resultat = Resultat(sel, grille, frontieres, paires, parametres, points=points, masquage=masquage)
+    resultat = Resultat(sel, grille, frontieres, paires, parametres, points=points, masquage=masquage,
+                        methodes={n: produites[n] for n in methodes})
+    parametres["resume_methodes"] = {n: m.resume() for n, m in resultat.methodes.items()}
 
     # 7. Contrôles avant export
     resultat.controles = controler(resultat)
@@ -157,7 +164,7 @@ def calculer(
 
 
 # Réglages qui définissent un fond (et donc son identifiant). La date de calcul n'en fait pas partie.
-CLES_REGLAGES = ("date_cible", "sources", "mode", "lisser", "bande_m", "ecart_max_m", "masquer",
+CLES_REGLAGES = ("date_cible", "sources", "mode", "lisser", "bande_m", "ecart_max_m", "methodes",
                  "comblement_m", "resolution_m", "empreinte_leves")
 
 
@@ -167,40 +174,35 @@ def nom_export(parametres: dict) -> str:
 
 
 def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -> Resultat:
-    """Écrit l'export du fond. Refusé si un contrôle est bloquant (sauf forcer=True).
+    """Écrit l'export du fond : un sous-dossier par méthode, et les rapports communs.
+    Refusé si un contrôle est bloquant (sauf forcer=True).
 
-    sondages : écrit aussi sondages_bruts.parquet/.xyz (ajout du 11/12/2026, option du formulaire,
-        décochée par défaut) : les sondages des levés retenus, un point par mesure, avant
-        l'assemblage en grille. N'affecte pas l'identifiant de l'export (ni bathy_globale) : ce
-        n'est qu'un fichier de plus, pas un réglage du fond.
+    sondages : ancien réglage (gardé pour les scripts) : ajoute la méthode bruts_aucune si elle manque.
     """
     if not ctl.exportable(resultat.controles) and not forcer:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(resultat.controles))
     p = resultat.parametres
+    if sondages and "bruts_aucune" not in resultat.methodes and resultat.points is not None:
+        resultat.methodes = {**meth.produire(resultat.points, ["bruts_aucune"], p["resolution_m"], False, 0, 0, 0),
+                             **resultat.methodes}
+        p["methodes"] = meth.normaliser(list(resultat.methodes))
+        resultat.methodes = {n: resultat.methodes[n] for n in p["methodes"]}
+        p["resume_methodes"] = {n: m.resume() for n, m in resultat.methodes.items()}
     reglages = {cle: p[cle] for cle in CLES_REGLAGES}
     export = exports.creer(ETAPE, nom_export(p), entrees={}, reglages=reglages)
     dossier = export.dossier
 
-    fichiers = assemblage.exporter(resultat.grille, dossier)
+    fichiers_methodes = {nom: meth.ecrire(m, dossier) for nom, m in resultat.methodes.items()}
     resultat.selection.to_csv(dossier / "selection.csv", index=False)
-    resultat.frontieres.to_csv(dossier / "frontieres.csv", index=False)
     resultat.recouvrements.to_csv(dossier / "recouvrements.csv", index=False)
-    resultat.masquage.to_csv(dossier / "masquage.csv", index=False)
     if resultat.points is not None:
         recouvrement.carte(resultat.points, resultat.selection, resultat.recouvrements, resultat.grille,
                            resultat.frontieres, dossier / "carte_emprises.html")
-        if sondages:
-            fichiers.update(assemblage.exporter_points(resultat.points, dossier))
     (dossier / "parametres.json").write_text(json.dumps(p, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Manifeste : ce que les notebooks suivants lisent
     g = resultat.grille
-    fichiers_manifeste = {"grille_parquet": "bathy_globale.parquet", "grille_xyz": "bathy_globale.xyz",
-                          "selection": "selection.csv", "frontieres": "frontieres.csv",
-                          "recouvrements": "recouvrements.csv", "masquage": "masquage.csv",
-                          "parametres": "parametres.json", "carte": "carte_emprises.html", "rapport": exports.RAPPORT}
-    if sondages:
-        fichiers_manifeste.update(sondages_parquet="sondages_bruts.parquet", sondages_xyz="sondages_bruts.xyz")
+    grilles = [n for n in resultat.methodes if n.startswith("grille_")]
     export.manifeste.update(
         description=f"Fond au {pd.Timestamp(p['date_cible']):%d/%m/%Y} ({catalogue.LIBELLES_SOURCES[p['sources']]})",
         reference_verticale="profondeur en m sous le zéro hydrographique local (positive vers le bas)",
@@ -208,8 +210,10 @@ def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -
         emprise={"x_min": float(g["x"].min()), "x_max": float(g["x"].max()),
                  "y_min": float(g["y"].min()), "y_max": float(g["y"].max())},
         parametres=p,
-        sondages_exportes=sondages,
-        fichiers=fichiers_manifeste,
+        methodes={nom: {**resultat.methodes[nom].resume(), "fichiers": f} for nom, f in fichiers_methodes.items()},
+        methode_maillage=grilles[0] if grilles else next(iter(resultat.methodes)),
+        fichiers={"selection": "selection.csv", "recouvrements": "recouvrements.csv", "parametres": "parametres.json",
+                  "carte": "carte_emprises.html", "rapport": exports.RAPPORT},
         controles=[c.en_dict() for c in resultat.controles],
         bilan_controles=ctl.bilan(resultat.controles),
     )
@@ -217,12 +221,15 @@ def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -
 
     # Rapports HTML (rapport.html en dernier : il affiche la taille des autres fichiers)
     rapports.generer(dossier, resultat.selection, g, resultat.frontieres, resultat.recouvrements, p,
-                     controles=resultat.controles, manifeste=export.manifeste, masquage=resultat.masquage)
+                     controles=resultat.controles, manifeste=export.manifeste, masquage=resultat.masquage,
+                     methodes=resultat.methodes)
 
     resultat.dossier = dossier
-    resultat.fichiers = {**fichiers, "rapport": dossier / exports.RAPPORT,
-                         "manifeste": dossier / exports.MANIFESTE}
+    resultat.fichiers = {**{f"{nom}_{cle}": dossier / chemin for nom, f in fichiers_methodes.items()
+                            for cle, chemin in f.items()},
+                         "rapport": dossier / exports.RAPPORT, "manifeste": dossier / exports.MANIFESTE}
     print(f"Export : {dossier}")
+    print(f"Méthodes : {', '.join(resultat.methodes)}")
     print(f"Tableau de bord : {resultat.rapport}")
     return resultat
 
@@ -232,11 +239,29 @@ def lancer(date_cible: date | str, **reglages) -> Resultat:
     return exporter(calculer(date_cible, **reglages))
 
 
-def ouvrir(dossier: Path | str) -> dict:
+def methodes_exportees(export: exports.Export) -> list[str]:
+    """Les méthodes d'un fond exporté ; [] pour un export d'avant le 11/12/2026 (bathy_globale à la racine)."""
+    return list(export.manifeste.get("methodes", {}))
+
+
+def lire_methode(export: exports.Export, methode: str | None = None) -> pd.DataFrame:
+    """Les données d'une méthode d'un fond exporté (par défaut celle proposée pour le maillage).
+    Un export d'avant le 11/12/2026 n'a qu'une grille : bathy_globale.parquet."""
+    noms = methodes_exportees(export)
+    if not noms:
+        if methode not in (None, "bathy_globale"):
+            raise ValueError(f"Ce fond d'avant le 11/12/2026 n'a qu'une grille (bathy_globale), pas {methode!r}")
+        return pd.read_parquet(export.chemin("bathy_globale.parquet"))
+    methode = methode or export.manifeste.get("methode_maillage") or noms[0]
+    if methode not in noms:
+        raise ValueError(f"Méthode {methode!r} absente de ce fond (disponibles : {', '.join(noms)})")
+    return pd.read_parquet(export.dossier / export.manifeste["methodes"][methode]["fichiers"]["parquet"])
+
+
+def ouvrir(dossier: Path | str, methode: str | None = None) -> dict:
     """Relit un export de fond : manifeste, paramètres et grille (pour les notebooks suivants)."""
     export = exports.ouvrir(dossier)
-    return {"export": export, "manifeste": export.manifeste,
-            "grille": pd.read_parquet(export.chemin("bathy_globale.parquet"))}
+    return {"export": export, "manifeste": export.manifeste, "grille": lire_methode(export, methode)}
 
 
 def dernier_export(date_cible: date | str | None = None) -> exports.Export | None:
