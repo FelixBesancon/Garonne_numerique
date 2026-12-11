@@ -40,20 +40,31 @@ retiré, lissage). Pour avoir des points bruts et une grille, faire deux exports
 
 **Axe 2, l'exclusion des levés secondaires** (ordre de priorité : souilles > chenal > généraux)
 - `aucune` : on garde tout ;
-- `priorite_carre` : dans chaque carré, seule la famille prioritaire qui y a des sondages est gardée ;
+- `priorite_carre` (grille seulement) : dans chaque carré, seule la famille prioritaire qui y a des sondages
+  est gardée ;
 - `emprise` : tout point ou carré d'un levé secondaire situé dans l'**emprise** d'un levé prioritaire est
   retiré (voir « Les étapes », point 3).
 
 | Méthode | Contenu |
 |---|---|
 | `bruts_aucune` | tous les sondages des levés retenus (ex-« sondages bruts ») |
-| `bruts_priorite_carre` | les sondages, sauf ceux d'une famille secondaire dans un carré où une famille prioritaire a des sondages |
 | `bruts_emprise` | les sondages, sauf ceux d'un levé secondaire dans l'emprise d'un levé prioritaire (simple filtrage) |
 | `grille_aucune` | moyenne de tous les sondages du carré, toutes familles confondues |
 | `grille_priorite_carre` | **par défaut** : moyenne des sondages de la famille prioritaire du carré (ex-`bathy_globale`, identique à NOUVEAU_bathymetrie) |
 | `grille_emprise` | comme `grille_priorite_carre`, sans les carrés d'un levé secondaire dans l'emprise d'un levé prioritaire (ex-« masquage ») |
 
-Le **lissage** des raccords ne s'applique qu'aux grilles. Pour `bruts_emprise`, l'emprise d'un levé est
+Cases proposées dans le formulaire : par carré + par emprise pour une grille, sans exclusion + par emprise
+pour des points bruts. Sans choix explicite (scripts), la méthode est `grille_priorite_carre`.
+
+Le **lissage** des raccords ne s'applique qu'aux grilles : pour des points bruts, `lisser` vaut `false`
+dans les fichiers exportés et le guide l'affiche « sans objet ».
+
+**Chiffres des fichiers exportés.** Tout chiffre correspond à une méthode livrée, ou dit à quoi il se
+rapporte : `carres_masques_par_methode` et `points_masques_par_methode` (retirés par l'emprise),
+`resume_methodes` (taille de chaque méthode), et `grille_controle` (la grille des contrôles d'espacement
+et de profondeur, avec `livree` à `false` si elle n'est pas dans l'export : « grille de contrôle
+interne, non livrée, utilisée uniquement pour les contrôles qualité »). Le guide des paramètres donne
+le lissage, le relief et le masquage méthode par méthode. Pour `bruts_emprise`, l'emprise d'un levé est
 calculée sur les carrés que couvrent ses sondages ; pour `grille_emprise`, sur les carrés qu'il a gardés
 dans la grille par priorité (comme le masquage d'avant) : les deux ne diffèrent que là où un levé
 secondaire a lui-même été recouvert par un levé prioritaire.

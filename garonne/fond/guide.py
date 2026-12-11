@@ -99,16 +99,29 @@ def _sondages_exemple():
 
 
 # ── Les sections ──────────────────────────────────────────────────────────────
+_SANS_OBJET = "sans objet (points bruts, jamais lissés)"
+_NOTE_CONTROLE = "grille de contrôle interne, non livrée, utilisée uniquement pour les contrôles qualité"
+
+
+def _par_methode(chiffres, cle, unite=None) -> str:
+    """« 9 729 pour grille_priorite_carre, 9 375 pour grille_emprise » (méthodes livrées seulement)."""
+    lignes = [m for m in chiffres.get("methodes", []) if m.get(cle) is not None]
+    return ", ".join(f'<b class="val">{m[cle]}</b>{" " + unite if unite else ""} pour <code>{m["nom"]}</code>'
+                     for m in lignes)
+
+
 def _section_reglages(p, chiffres):
     r = p["resolution_m"]
+    bruts = p.get("representation") == "bruts"
     lignes = [
         ("Date cible", f"{pd.Timestamp(p['date_cible']):%d/%m/%Y}", "#selection"),
         ("Sources des levés", catalogue.LIBELLES_SOURCES.get(p.get("sources"), "Socle + Vigie (ancien réglage)"), "#sources"),
         ("Mode de sélection", p["mode"], "#selection"),
-        ("Taille des carrés", f"{r:g} m × {r:g} m ({r * r:g} m²)", "#carres"),
-        ("Lissage des transitions", "oui" if p["lisser"] else "non", "#lissage"),
-        ("Largeur de transition", f"{p['bande_m']:g} m" if p["lisser"] else "–", "#lissage"),
-        ("Relief au-delà de", f"{p['ecart_max_m']:g} m" if p["lisser"] else "–", "#relief"),
+        ("Taille des carrés", f"{r:g} m × {r:g} m ({r * r:g} m²)"
+         + (f" : {_NOTE_CONTROLE}" if bruts else ""), "#carres"),
+        ("Lissage des transitions", _SANS_OBJET if bruts else ("oui" if p["lisser"] else "non"), "#lissage"),
+        ("Largeur de transition", _SANS_OBJET if bruts else (f"{p['bande_m']:g} m" if p["lisser"] else "–"), "#lissage"),
+        ("Relief au-delà de", _SANS_OBJET if bruts else (f"{p['ecart_max_m']:g} m" if p["lisser"] else "–"), "#relief"),
         *([("Méthodes d'export", ", ".join(p["methodes"]), "#methodes")] if p.get("methodes") else []),
         ("Masquage des levés secondaires (emprise)", "oui" if p.get("masquer") else "non", "#masquage"),
         ("Comblement entre lignes (emprise)", f"{p['comblement_m']:g} m" if p.get("masquer") else "–", "#masquage"),
@@ -118,12 +131,26 @@ def _section_reglages(p, chiffres):
     ]
     corps = "".join(f'<tr><td>{escape(n)}</td><td><b>{escape(str(v))}</b></td><td><a href="{a}">voir l\'explication</a></td></tr>'
                     for n, v, a in lignes)
-    masquage_resume = (f", <b>{chiffres['carres_masques']}</b> carrés masqués" if p.get("masquer") else "")
-    resume = (f"<p>Résultat : <b>{chiffres['nb_carres']}</b> carrés, <b>{chiffres['nb_zones']}</b> zones, "
-              f"<b>{chiffres['carres_lisses']}</b> carrés lissés, <b>{chiffres['carres_relief']}</b> laissés intacts (relief)"
-              f"{masquage_resume}, "
-              f"<b>{chiffres['nb_frontieres']}</b> frontières et <b>{chiffres['nb_recouvrements']}</b> recouvrements comparés, "
-              f"<b>{chiffres['nb_alertes']}</b> alerte(s).</p>")
+    if chiffres.get("methodes"):          # 11/12/2026 : des chiffres par méthode livrée, jamais globaux
+        items = []
+        for m in chiffres["methodes"]:
+            t = f"<code>{m['nom']}</code> : <b>{m['lignes']}</b> {m['unite']}"
+            if m.get("retires") is not None:
+                t += f", <b>{m['retires']}</b> {m['unite']} retirés par l'emprise"
+            if m.get("lisses") is not None:
+                t += (f", <b>{m['lisses']}</b> carrés lissés, <b>{m['relief']}</b> laissés intacts (relief), "
+                      f"{m['nb_frontieres']} frontière(s) dont <b>{m['alertes']}</b> en alerte")
+            items.append(f"<li>{t}</li>")
+        resume = (f"<p>Résultat, méthode par méthode ({chiffres['nb_zones']} zones retenues, "
+                  f"<b>{chiffres['nb_recouvrements']}</b> recouvrements comparés dont <b>{chiffres['alertes_recouvrements']}</b> "
+                  f"en alerte, communs à toutes les méthodes) :</p><ul>{''.join(items)}</ul>")
+    else:
+        masquage_resume = (f", <b>{chiffres['carres_masques']}</b> carrés masqués" if p.get("masquer") else "")
+        resume = (f"<p>Résultat : <b>{chiffres['nb_carres']}</b> carrés, <b>{chiffres['nb_zones']}</b> zones, "
+                  f"<b>{chiffres['carres_lisses']}</b> carrés lissés, <b>{chiffres['carres_relief']}</b> laissés intacts (relief)"
+                  f"{masquage_resume}, "
+                  f"<b>{chiffres['nb_frontieres']}</b> frontières et <b>{chiffres['nb_recouvrements']}</b> recouvrements comparés, "
+                  f"<b>{chiffres['nb_alertes']}</b> alerte(s).</p>")
     return ('<h2 id="reglages">Les réglages de cet assemblage</h2>'
             "<p>Cette page explique chaque réglage avec un schéma. Les schémas sont toujours les mêmes ; "
             "<b>les valeurs en rouge sont celles utilisées pour cet assemblage</b>.</p>"
@@ -466,6 +493,10 @@ def _section_masquage(p, chiffres):
         return (titre + '<p><b>Désactivé pour cet assemblage</b> : les carrés des levés secondaires restent intercalés '
                 'entre les lignes des levés prioritaires (et sont lissés si le lissage est activé).</p>'
                 + _vue_masquage({**p, "comblement_m": p.get("comblement_m", 25.0)}) + explication)
+    if chiffres.get("methodes"):
+        return (titre + _vue_masquage(p) + explication +
+                f"""<p>Cet assemblage : {_par_methode(chiffres, "retires_brut", "retirés")} (détail par levé :
+                <code>masquage.csv</code> de chaque méthode « emprise » et rapport d'assemblage).</p>""")
     return (titre + _vue_masquage(p) + explication +
             f"""<p>Cet assemblage : <b class="val">{chiffres['carres_masques']}</b> carrés masqués (détail par levé :
             <code>masquage.csv</code> de chaque méthode « emprise » et rapport d'assemblage).</p>""")
@@ -528,6 +559,9 @@ def _coupe_relief(p):
 
 
 def _section_lissage(p, chiffres):
+    if p.get("representation") == "bruts":
+        return ('<h2 id="lissage">7. Le lissage des transitions</h2><p><b>Sans objet pour cet assemblage</b> : '
+                'les méthodes livrées sont des points bruts, jamais lissés. Le lissage ne s\'applique qu\'aux grilles.</p>')
     if not p["lisser"]:
         return ('<h2 id="lissage">7. Le lissage des transitions</h2><p><b>Désactivé pour cet assemblage</b> : '
                 'les marches entre levés sont laissées telles quelles.</p>')
@@ -549,12 +583,22 @@ def _section_lissage(p, chiffres):
             <li>la correction diminue régulièrement jusqu'à 0 au bord de la bande ;</li>
             <li>la profondeur « d'en face » est la moyenne des {assemblage.NB_VOISINS} carrés prioritaires les plus proches ;</li>
             <li>les bords des <b>souilles</b> ne sont jamais lissés : ce sont des fosses draguées, leur bord est un vrai relief.</li></ul>
-            <p>Cet assemblage : <b class="val">{chiffres['carres_lisses']}</b> carrés lissés, correction maximale
-            <b class="val">{chiffres['dz_max']}</b>. Plus la largeur est grande, plus la transition est douce, mais plus de
-            carrés sont modifiés.</p>""")
+            <p>Cet assemblage : {_chiffres_lissage(chiffres)}. Plus la largeur est grande, plus la transition est douce,
+            mais plus de carrés sont modifiés.</p>""")
+
+
+def _chiffres_lissage(chiffres) -> str:
+    if chiffres.get("methodes"):
+        return "; ".join(f'<b class="val">{m["lisses"]}</b> carrés lissés pour <code>{m["nom"]}</code> (correction maximale '
+                         f'<b class="val">{m["dz_max"]}</b>)' for m in chiffres["methodes"] if m.get("lisses") is not None)
+    return (f'<b class="val">{chiffres["carres_lisses"]}</b> carrés lissés, correction maximale '
+            f'<b class="val">{chiffres["dz_max"]}</b>')
 
 
 def _section_relief(p, chiffres):
+    if p.get("representation") == "bruts":
+        return ('<h2 id="relief">8. Le seuil de relief</h2><p><b>Sans objet pour cet assemblage</b> : il ne sert qu\'au '
+                'lissage, et les points bruts ne sont jamais lissés.</p>')
     if not p["lisser"]:
         return ""
     seuil = p["ecart_max_m"]
@@ -564,7 +608,8 @@ def _section_relief(p, chiffres):
             (<span class="val">{seuil:g} m</span>)</b> ; au-delà, on considère que c'est le terrain et on n'y touche pas.
             La comparaison est faite <b>carré par carré</b> : le long d'une même frontière, certains carrés peuvent être
             lissés et d'autres non (là où la berge est plus marquée).</p>
-            <p>Cet assemblage : <b class="val">{chiffres['carres_relief']}</b> carrés laissés intacts parce que la marche dépassait
+            <p>Cet assemblage : {_par_methode(chiffres, "relief", "carrés") if chiffres.get("methodes")
+                                 else f'<b class="val">{chiffres["carres_relief"]}</b> carrés'} laissés intacts parce que la marche dépassait
             {seuil:g} m. Un seuil plus bas protège davantage le relief mais laisse plus de marches ; un seuil plus haut lisse
             plus, au risque d'adoucir de vraies berges.</p>""")
 
@@ -674,7 +719,8 @@ def _section_lexique():
 
 # ── La page ───────────────────────────────────────────────────────────────────
 def page(parametres: dict, sel: pd.DataFrame, grille: pd.DataFrame,
-         frontieres: pd.DataFrame, paires: pd.DataFrame, style: str = "", pied: str = "") -> str:
+         frontieres: pd.DataFrame, paires: pd.DataFrame, style: str = "", pied: str = "",
+         methodes: dict | None = None) -> str:
     """Le HTML complet de guide_parametres.html pour cet assemblage."""
     lisse = grille["lisse"] if "lisse" in grille else pd.Series(dtype=bool)
     concernes = grille["zone_voisine"].notna() if "zone_voisine" in grille else pd.Series(False, index=grille.index)
@@ -687,7 +733,23 @@ def page(parametres: dict, sel: pd.DataFrame, grille: pd.DataFrame,
         nb_carres=fmt(len(grille)), nb_zones=fmt((sel["statut"] != selection.ABSENT).sum()),
         carres_lisses=fmt(lisse.sum()), carres_relief=fmt((concernes & ~lisse.reindex(grille.index, fill_value=False)).sum()),
         carres_masques=fmt(carres_masques),
-        dz_max=f"{dz:.2f} m", nb_frontieres=fmt(len(frontieres)), nb_recouvrements=fmt(len(paires)), nb_alertes=fmt(nb_alertes))
+        dz_max=f"{dz:.2f} m", nb_frontieres=fmt(len(frontieres)), nb_recouvrements=fmt(len(paires)), nb_alertes=fmt(nb_alertes),
+        alertes_recouvrements=fmt(int(paires["alerte"].sum()) if not paires.empty else 0))
+    if methodes:        # chiffres des méthodes livrées (11/12/2026)
+        liste = []
+        for nom, m in methodes.items():
+            d = m.donnees
+            ligne = dict(nom=nom, unite="points" if m.representation == "bruts" else "carrés", lignes=fmt(len(d)),
+                         retires=fmt(m.retires) if m.exclusion == "emprise" else None)
+            ligne["retires_brut"] = f'{ligne["retires"]} {ligne["unite"]}' if ligne["retires"] is not None else None
+            if m.representation == "grille" and "lisse" in d:
+                f = m.frontieres
+                zv = d["zone_voisine"].notna() if "zone_voisine" in d else pd.Series(False, index=d.index)
+                ligne.update(lisses=fmt(d["lisse"].sum()), relief=fmt((zv & ~d["lisse"]).sum()),
+                             dz_max=f"{d['dz'].abs().max():.2f} m", nb_frontieres=fmt(len(f)),
+                             alertes=fmt(int(f["alerte"].sum()) if not f.empty else 0))
+            liste.append(ligne)
+        chiffres["methodes"] = liste
     p = parametres
     sommaire = " · ".join(f'<a href="#{a}">{t}</a>' for a, t in [
         ("sources", "Sources"), ("principe", "Principe"), ("carres", "Taille des carrés"), ("selection", "Sélection"),
