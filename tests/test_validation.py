@@ -106,3 +106,23 @@ def test_aucun_maregraphe(essai):
     _resultats(essai, sans_maregraphe=True)
     res = val.calculer(essai, observations=_shom_zh)
     assert res.sites == [] and not ctl.exportable(res.controles)
+
+
+def test_envoi_vers_tension(essai, tmp_path, monkeypatch):
+    """Essai validé envoyé dans le dossier d'échange : résultats et fiche (verdict, chauffe, zone)."""
+    import json
+    from garonne import echanges
+    monkeypatch.setenv("GARONNE_ECHANGES", str(tmp_path / "echanges"))
+    _resultats(essai)
+    res = val.exporter(val.calculer(essai, observations=_shom_zh))
+    sortie = echanges.envoyer_simulation(essai, exports.ouvrir(res.dossier))
+    assert sortie["2d"].name.startswith("gn2d_") and sortie["2d"].exists()
+    assert sortie["2d"].parent == tmp_path / "echanges" / "simulations"
+    f = json.loads(sortie["fiche"].read_text(encoding="utf-8"))
+    assert f["source"] == "Garonne numérique" and f["essai"] == essai.id
+    assert f["validation"]["verdict"] == val.FAVORABLE and f["chauffe_h"] > 0
+    assert f["empreinte_modele"] == essai.manifeste["empreinte_modele"]
+    assert [x["essai"] for x in echanges.simulations_envoyees()] == [essai.id]
+    # un nouvel envoi du même essai remplace le précédent
+    echanges.envoyer_simulation(essai)
+    assert len(list((tmp_path / "echanges" / "simulations").glob("gn2d_*.json"))) == 1

@@ -81,7 +81,8 @@ garonne-numerique/
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
 ├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM
 ├── 4_modelisation/  4_modelisation : essai sur le hub ou dépôt Lisos (navire : à venir)
-├── 5_validation/    5_validation : un essai comparé aux marégraphes SHOM (rapport HTML unique)
+├── 5_validation/    5_validation : un essai comparé aux marégraphes SHOM (rapport HTML unique),
+│                    puis envoi vers Tension d'amarres (docs/echanges.md)
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)

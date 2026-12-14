@@ -231,11 +231,16 @@ code s'exécute quand même. Pour le voir, cliquer sur la barre bleue à gauche 
 | 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
 | 3 | `3_forcages/3_forcages.ipynb` | pour chaque période étudiée | la marée et les courants aux limites, recalés sur le SHOM |
 | 4 | `4_modelisation/4_modelisation.ipynb` | pour chaque modèle | un essai lancé sur le hub, puis un dépôt pour Lisos |
-| 5 | `5_validation/5_validation.ipynb` | après chaque essai | la comparaison de l'essai avec les marégraphes du SHOM, et un verdict |
+| 5 | `5_validation/5_validation.ipynb` | après chaque essai | la comparaison de l'essai avec les marégraphes du SHOM, un verdict, et l'envoi vers Tension d'amarres |
 
 Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit comment vérifier le résultat et
 quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
 s'arrête dès la préparation avec un message qui dit quoi faire.
+
+**Pour une étude au poste avec Tension d'amarres** : essai court (9 h, environ 20 min) et validation pour
+vérifier le modèle ; si le verdict est favorable, calcul complet de la période (étape 4), validation, puis
+**« Envoyer vers Tension d'amarres »** (étape 5). Les fichiers vont dans `~/data/echanges/simulations/`,
+où Tension d'amarres les lit. Détail : [docs/echanges.md](docs/echanges.md).
 
 Les notebooks du dossier `1_bathymetrie/etudes/` sont des **études ponctuelles** d'un réglage : ils ne
 font pas partie du parcours.
