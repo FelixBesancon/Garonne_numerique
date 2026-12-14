@@ -201,11 +201,15 @@ def test_chauffe_sur_gironde_xl_ou_maree_recopiee(donnees, monkeypatch):
         + maregraphes.MAREGRAPHES[site]["dzhref"]
     prep = fch.preparer(m, sim, "extrema", SITE, observations=obs)
     assert prep.reel_min > sim.debut_fiable                    # le parent est en avance : on lit plus tôt
-    assert prep.debut_min(2.0, "recopiee") == prep.reel_min < prep.debut_min(2.0, "modele")
+    assert prep.debut_min(2.0, "recopiee") == prep.reel_min + pd.Timedelta(hours=fch.FONDU_H)
+    assert prep.debut_min(2.0, "recopiee") < prep.debut_min(2.0, "modele")
     # pleines et basses mers alternent : l'attente avant le premier départ ne dépasse pas une demi-marée
     e = prep.departs_possibles("modele")
     assert set(e) == {"PM", "BM"} and (e.index[0] - prep.reel_min) <= pd.Timedelta(hours=PERIODE_H / 2 + 0.2)
-    debut = prep.reel_min.ceil("h")
+    debut = prep.debut_min(2.0, "recopiee").ceil("h")
+    with pytest.raises(ValueError, match="fondu"):
+        fch.calculer(m, sim, prep.reel_min.ceil("h"), duree_h=24, chauffe_h=2.0, preparation=prep,
+                     methode_chauffe="recopiee")
     with pytest.raises(ValueError, match="Pas d'étale"):
         fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep)
     res = fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep, methode_chauffe="recopiee")
@@ -259,6 +263,27 @@ def test_recalage_mi_marees(donnees, monkeypatch):
     avec, sans_mi = rmse(rec), rmse(sans)
     assert avec < 0.6 * sans_mi, (avec, sans_mi)
     assert "mi-marée" in next(c.detail for c in res.controles if c.nom == "Recalage SHOM")
+
+
+def test_basse_mer_plate_ne_fixe_pas_l_heure():
+    """Cas d'Ambès : avance de 141 min à la basse mer, mais 83 min à mi-montée et 93 à mi-descente. Caler l'heure
+    de la basse mer comprimerait la montée (débits et vitesses gonflés) : son avance suit alors les mi-marées."""
+    t = pd.date_range(JOUR, JOUR + pd.Timedelta(hours=72), freq="1h")
+    zp = pd.Series(maree_parent((t - JOUR).total_seconds() / 3600), index=t)
+    rec = recalage.Recalage("extrema", SITE, avance_PM=103, avance_BM=141, dz_PM=0.58, dz_BM=-1.04,
+                            avance_montee=83, avance_descente=93)
+    tau = pd.date_range(JOUR + pd.Timedelta(hours=10), JOUR + pd.Timedelta(hours=60), freq="10min")
+    d = recalage.deformer(zp, rec, tau)
+    bm = d.extrema_reels[d.extrema_reels.type == "BM"]
+    avances_bm = (bm.heure_reelle - bm.heure).dt.total_seconds() / 60
+    assert avances_bm.iloc[:-1].between(83, 93).all(), avances_bm.tolist()     # la dernière n'a qu'un voisin
+    assert d.dt_parent.max() < fch_deformation_max() and d.dt_parent.min() > 1 / fch_deformation_max()
+    pm = d.extrema_reels[d.extrema_reels.type == "PM"]
+    assert ((pm.heure_reelle - pm.heure).dt.total_seconds() / 60).round().eq(103).all()   # la PM garde son heure
+
+
+def fch_deformation_max():
+    return recalage.DEFORMATION_MAX + 0.05
 
 
 def test_avis_chauffe():

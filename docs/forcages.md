@@ -85,7 +85,7 @@ marégraphes). On le corrige au marégraphe du SHOM le plus proche de la zone :
 
 | Mode | Principe |
 |---|---|
-| **Pleines et basses mers séparées** (par défaut, modèle Ambès v3.1) | on apparie chaque pleine mer (PM) et chaque basse mer (BM) de Gironde XL à celle du SHOM ; on en tire une avance et un écart de niveau moyens **pour les PM** et **pour les BM**. Le temps de Gironde XL est « déformé » pour que chaque PM et chaque BM tombe à l'heure observée, et les niveaux sont corrigés demi-marée par demi-marée |
+| **Pleines et basses mers séparées** (par défaut, modèle Ambès v3.1) | on apparie chaque pleine mer (PM) et chaque basse mer (BM) de Gironde XL à celle du SHOM ; on en tire une avance et un écart de niveau moyens **pour les PM** et **pour les BM**. Le temps de Gironde XL est « déformé » pour que chaque PM et chaque BM tombe à l'heure observée, et les niveaux sont corrigés demi-marée par demi-marée. Avec des observations, l'avance est aussi mesurée **à mi-marée** (montée, descente), où l'heure se lit à la minute : ces passages deviennent des repères de la déformation. La basse mer, longue et plate à Ambès, a une heure mal définie : si la caler comprimait ou étirait le temps de plus de 30 % jusqu'à une mi-marée voisine (montée trop rapide, débits et vitesses gonflés), son avance devient celle des mi-marées voisines ; elle garde son rôle pour la cote |
 | **Global** | une seule avance (moyenne des PM et des BM) et une correction linéaire des niveaux (marnage et niveau moyen) |
 | **Aucun** | Gironde XL tel quel (voyant orange) |
 
@@ -122,9 +122,9 @@ ne propose que les débuts et les durées qu'elle permet. Deux méthodes de chau
   marée **12 h 25 plus tard** (une période de l'onde M2 : la marée revient presque identique). Deux marées
   successives ne sont pas égales (inégalité diurne, vives-eaux et mortes-eaux : jusqu'à 0,5 m d'écart au
   raccord à Ambès) ; un **fondu d'une heure** passe donc progressivement de la marée recopiée à la vraie,
-  pour la cote comme pour les vitesses. On peut commencer la période dès la première heure lisible. Le
-  contrôle « Chauffe » passe à l'orange et donne la durée recopiée ; le manifeste garde
-  `methode_chauffe` et `prechauffe_h`.
+  pour la cote comme pour les vitesses. On peut commencer la période une heure après la première heure
+  lisible, pour que le fondu reste dans la chauffe. Le contrôle « Chauffe » donne la durée recopiée (une
+  information, pas une alerte) ; le manifeste garde `methode_chauffe` et `prechauffe_h`.
 
 Pourquoi ne pas prendre le SHOM pour la chauffe ? Il ne donne que le niveau, en un point. Les forçages
 demandent la cote et les courants sur toute la hauteur, à chaque section : il faudrait inventer le reste,
