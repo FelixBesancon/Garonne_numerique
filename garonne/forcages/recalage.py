@@ -77,6 +77,37 @@ def extrema(serie: pd.Series, pas_min: float = 1.0) -> pd.DataFrame:
     return pd.DataFrame(lignes).sort_values("heure").reset_index(drop=True)
 
 
+def passage(serie: pd.Series, debut, fin, niveau: float):
+    """Heure où une série à la minute franchit un niveau entre deux instants (interpolée), ou None."""
+    s = serie[(serie.index >= debut) & (serie.index <= fin)]
+    if len(s) < 2:
+        return None
+    v = s.to_numpy() - niveau
+    i = np.where(np.sign(v[:-1]) != np.sign(v[1:]))[0]
+    if not len(i):
+        return None
+    i = i[len(i) // 2]
+    return s.index[i] + (s.index[i + 1] - s.index[i]) * float(v[i] / (v[i] - v[i + 1]))
+
+
+def mi_marees(zp: pd.Series, obs: pd.Series, paires: pd.DataFrame) -> pd.DataFrame:
+    """Passages à mi-marée (montée et descente) du parent et du SHOM, entre deux extrema appariés successifs.
+    À mi-marée, le niveau varie vite : l'heure de passage se lit à la minute, bien mieux qu'aux étales."""
+    colonnes = ["sens", "heure_parent", "heure_SHOM", "avance_min"]
+    p = paires.sort_values("heure_parent").reset_index(drop=True)
+    lignes = []
+    for i in range(len(p) - 1):
+        a, b = p.iloc[i], p.iloc[i + 1]
+        if a.type == b.type or b.heure_parent - a.heure_parent > pd.Timedelta(hours=9):
+            continue
+        tp = passage(zp, a.heure_parent, b.heure_parent, 0.5 * (a.niveau_parent + b.niveau_parent))
+        to = passage(obs, a.heure_SHOM, b.heure_SHOM, 0.5 * (a.niveau_SHOM + b.niveau_SHOM))
+        if tp is not None and to is not None:
+            lignes.append(dict(sens="montée" if b.type == "PM" else "descente", heure_parent=tp, heure_SHOM=to,
+                               avance_min=(to - tp).total_seconds() / 60))
+    return pd.DataFrame(lignes, columns=colonnes)
+
+
 def apparier(ext_parent: pd.DataFrame, ext_obs: pd.DataFrame, tolerance_h: float = TOLERANCE_H) -> pd.DataFrame:
     """Chaque extremum du parent avec l'extremum observé de même type le plus proche (dans la tolérance)."""
     colonnes = ["type", "heure_parent", "heure_SHOM", "niveau_parent", "niveau_SHOM", "avance_min", "ecart_niveau_m"]
@@ -101,14 +132,18 @@ class Recalage:
     avance_BM: float = 0.0
     dz_PM: float = 0.0            # m : parent - SHOM aux pleines mers
     dz_BM: float = 0.0
+    avance_montee: float | None = None    # minutes, à mi-marée (montée) ; None : repères aux seuls extrema
+    avance_descente: float | None = None
     a: float = 1.0                # mode global : niveau SHOM = a × niveau parent + b
     b: float = 0.0
     source: str = ""
     paires: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
+    mi_marees: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
 
     def en_dict(self) -> dict:
         d = asdict(self)
         d.pop("paires")
+        d.pop("mi_marees")
         d["nb_PM"] = int((self.paires.type == "PM").sum()) if len(self.paires) else 0
         d["nb_BM"] = int((self.paires.type == "BM").sum()) if len(self.paires) else 0
         return d
@@ -138,8 +173,13 @@ def estimer(z_parent: pd.Series, z_shom_ign69: pd.Series, mode: str, maregraphe:
     a, b = np.polyfit(paires.niveau_parent, paires.niveau_SHOM, 1)
     source = (f"{maregraphe}, {len(paires)} extrema appariés du {paires.heure_SHOM.min():%d/%m %H:%M} "
               f"au {paires.heure_SHOM.max():%d/%m %H:%M} UTC")
+    mi = mi_marees(zp, obs, paires)
+    montee, descente = mi[mi.sens == "montée"], mi[mi.sens == "descente"]
+    avance_montee = float(montee.avance_min.mean()) if len(montee) >= PAIRES_MIN else None
+    avance_descente = float(descente.avance_min.mean()) if len(descente) >= PAIRES_MIN else None
     return Recalage(mode, maregraphe, float(pm.avance_min.mean()), float(bm.avance_min.mean()),
-                    float(pm.ecart_niveau_m.mean()), float(bm.ecart_niveau_m.mean()), float(a), float(b), source, paires)
+                    float(pm.ecart_niveau_m.mean()), float(bm.ecart_niveau_m.mean()), avance_montee, avance_descente,
+                    float(a), float(b), source, paires, mi)
 
 
 @dataclass
@@ -171,7 +211,24 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
         lag = np.full(len(te), rec.avance_moyenne / 60)
         Ze = rec.a * ze + rec.b
     tr = te + lag                                              # heures réelles des extrema
-    t_h = np.interp(tau_h, tr, te, left=np.nan, right=np.nan)
+    noeuds_p, noeuds_r = te, tr                                # repères de la déformation du temps
+    if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None:
+        # Repères à mi-marée : Gironde XL n'a pas la même forme de marée que l'observation ; caler seulement
+        # les étales laisse la montée et la descente en retard (30 à 40 min à Ambès).
+        mp, mr = [], []
+        for k in range(len(te) - 1):
+            t = passage(zp, ext.heure.iloc[k], ext.heure.iloc[k + 1], 0.5 * (ze[k] + ze[k + 1]))
+            if t is not None:
+                avance = rec.avance_montee if ze[k + 1] > ze[k] else rec.avance_descente
+                mp.append(h([t])[0])
+                mr.append(h([t])[0] + avance / 60)
+        if mp:
+            p_ = np.concatenate([te, mp])
+            r_ = np.concatenate([tr, mr])
+            ordre = np.argsort(p_)
+            if np.all(np.diff(r_[ordre]) > 0):                 # la déformation doit rester croissante
+                noeuds_p, noeuds_r = p_[ordre], r_[ordre]
+    t_h = np.interp(tau_h, noeuds_r, noeuds_p, left=np.nan, right=np.nan)
     t_h = np.where(tau_h < tr[0], tau_h - lag[0], t_h)       # hors des extrema : décalage du plus proche
     t_h = np.where(tau_h > tr[-1], tau_h - lag[-1], t_h)
     dt = np.gradient(t_h, tau_h) if len(tau_h) > 1 else np.ones(1)

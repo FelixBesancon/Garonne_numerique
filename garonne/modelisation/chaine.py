@@ -39,8 +39,11 @@ VERSION_GABARIT = "1"
 GABARIT = config.RACINE_PROJET / "gabarits" / "t3d.cas"
 USER_FORTRAN = config.RACINE_PROJET / "gabarits" / "user_fortran"
 MODES = {"essai": "Essai sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
-DUREE_ESSAI_COURT_H = 9.0          # passe la première basse mer (essai du modèle Ambès : 20 min sur 4 cœurs)
-SORTIE_MIN = 10
+DUREE_ESSAI_COURT_H = 9.0          # ancienne durée fixe de l'essai court (modèle Ambès : 20 min sur 4 cœurs)
+ESSAI_APRES_DEBUT_H = 6.5          # essai court : la chauffe, puis une demi-marée de la période (étale à étale)
+SORTIE_MIN = 10                    # pas des sorties par défaut (min)
+SORTIES_POSSIBLES_MIN = (1, 2, 5, 10, 15, 30, 60)
+OCTETS_PAR_VALEUR = 4
 KS_DEFAUT_MM = 7.0
 OMEGA = 7.2921e-5                  # vitesse de rotation de la Terre (rad/s)
 
@@ -99,12 +102,62 @@ def _nombre(v: float) -> str:
     return f"{v:.6g}" if "." in f"{v:.6g}" or "e" in f"{v:.6g}" else f"{v:.6g}."
 
 
+def chauffe_des_forcages(forcages: exports.Export) -> float:
+    fm = forcages.manifeste
+    return (pd.Timestamp(fm["debut_interet_utc"]) - pd.Timestamp(fm["depart_utc"])).total_seconds() / 3600
+
+
+def duree_essai_court(forcages: exports.Export) -> float:
+    """Essai court : toute la chauffe (elle varie selon les forçages), puis une demi-marée de la période étudiée,
+    d'une étale à la suivante. C'est là qu'un modèle mal réglé décroche (bancs découvrants, courants forts)."""
+    duree = np.ceil(chauffe_des_forcages(forcages) + ESSAI_APRES_DEBUT_H)
+    return float(min(duree, float(forcages.manifeste["duree_calcul_h"])))
+
+
+def avis_pas(maillage: exports.Export, pas_s: float) -> tuple[str, str]:
+    """(voyant, texte) sur le pas de calcul choisi, par rapport à celui que propose le maillage."""
+    propose = float(maillage.manifeste.get("pas_de_temps_propose_s", 5.0))
+    if pas_s > 1.5 * propose:
+        return ATTENTION, (f"plus de 1,5 fois le pas proposé par le maillage ({propose:g} s) : risque d'instabilité. "
+                           f"Pour lever l'alerte : {1.5 * propose:g} s au plus")
+    if pas_s < 0.5 * propose:
+        return ATTENTION, (f"moins de la moitié du pas proposé ({propose:g} s) : calcul plus sûr mais nettement plus "
+                           f"long, sans gain de précision notable sur la marée")
+    return OK, f"proposé par le maillage : {propose:g} s (environ 1 s par mètre de la plus petite maille)"
+
+
+ALERTE_RESULTATS_MO = 5000.0
+
+
+def _duree_lisible(minutes: float) -> str:
+    return f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.1f} h".replace(".", ",")
+
+
+def _taille_lisible(mo: float) -> str:
+    return f"{mo:.0f} Mo" if mo < 1000 else f"{mo / 1000:.1f} Go".replace(".", ",")
+
+
+def estimation(maillage: exports.Export, duree_h: float, pas_s: float, sortie_min: float) -> dict:
+    """Temps de calcul (4 cœurs du hub) et volume des résultats, pour une durée simulée."""
+    return estimation_manifeste(maillage.manifeste, duree_h, pas_s, sortie_min)
+
+
+def estimation_manifeste(mm: dict, duree_h: float, pas_s: float, sortie_min: float) -> dict:
+    noeuds, couches = int(mm["noeuds"]), int(mm.get("couches_verticales", 9))
+    nb_pas = duree_h * 3600 / pas_s
+    sorties = int(duree_h * 60 // sortie_min) + 1
+    valeurs = noeuds * (5 + 3 * couches)            # 2D : U, V, H, S, B ; 3D : Z, U, V sur chaque plan
+    return dict(minutes=20.0 * (noeuds / 25694) * (couches / 9) * (nb_pas / 6480), sorties=sorties,
+                mo=sorties * valeurs * OCTETS_PAR_VALEUR / 1e6)
+
+
 def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "essai", duree_h: float | None = None,
-             ks_mm: float = KS_DEFAUT_MM, pas_s: float | None = None) -> Resultat:
+             ks_mm: float = KS_DEFAUT_MM, pas_s: float | None = None, sortie_min: float = SORTIE_MIN) -> Resultat:
     """Prépare le fichier de calcul et les contrôles. Rien n'est écrit.
 
-    duree_h : durée simulée depuis le départ ; par défaut toute la durée des forçages.
-    pas_s   : pas de temps ; par défaut celui proposé par le maillage.
+    duree_h    : durée simulée depuis le départ ; par défaut toute la durée des forçages.
+    pas_s      : pas de calcul de TELEMAC ; par défaut celui proposé par le maillage.
+    sortie_min : pas des résultats écrits (min) ; un multiple du pas de calcul.
     """
     if mode not in MODES:
         raise ValueError(f"Mode inconnu : {mode!r} (attendu : {', '.join(MODES)})")
@@ -116,7 +169,7 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
     duree_max = float(fm["duree_calcul_h"])
     duree_h = float(duree_max if duree_h is None else min(duree_h, duree_max))
     nb_pas = int(round(duree_h * 3600 / pas_s))
-    periode = int(round(SORTIE_MIN * 60 / pas_s))
+    periode = max(1, int(round(sortie_min * 60 / pas_s)))
     jour = f"{depart:%Y%m%d}"
     suffixe = "essai" if mode == "essai" else f"{zone['id']}_{jour}"
     resultats = (f"r2d_{suffixe}.slf", f"r3d_{suffixe}.slf")
@@ -126,7 +179,7 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
         TITRE=_ascii(f"{zone['nom']} - {jour} - {MODES[mode]}"), TITRE_COURT=_ascii(f"{zone['id']} {jour} {mode}")[:72],
         GENERE_LE=f"{datetime.now():%d/%m/%Y %H:%M}", VERSION_GABARIT=VERSION_GABARIT,
         MAILLAGE_ID=maillage.id, FORCAGES_ID=forcages.id, RESULTAT_2D=resultats[0], RESULTAT_3D=resultats[1],
-        DEPART=f"{depart:%d/%m/%Y %H:%M}", DUREE_H=f"{duree_h:g}", PAS=_nombre(pas_s), SORTIE_MIN=SORTIE_MIN,
+        DEPART=f"{depart:%d/%m/%Y %H:%M}", DUREE_H=f"{duree_h:g}", PAS=_nombre(pas_s), SORTIE_MIN=f"{sortie_min:g}",
         CHAUFFE_H=f"{(pd.Timestamp(fm['debut_interet_utc']) - depart).total_seconds() / 3600:.1f}",
         DATE=f"{depart.year};{depart.month};{depart.day}", HEURE=f"{depart.hour};{depart.minute};{depart.second}",
         NB_PAS=nb_pas, PERIODE_SORTIE=periode, COUCHES=couches, COTE_INITIALE=f"{fm['cote_initiale_ign69']:.3f}",
@@ -135,7 +188,8 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
         CORIOLIS=f"{coriolis(zone['centre_x'], zone['centre_y']):.8f}",
     )
     cas = Template(GABARIT.read_text(encoding="utf-8")).substitute(valeurs)
-    reglages = dict(mode=mode, duree_h=duree_h, ks_mm=ks_mm, pas_s=pas_s, couches=couches, nb_pas=nb_pas,
+    reglages = dict(mode=mode, duree_h=duree_h, ks_mm=ks_mm, pas_s=pas_s, sortie_min=sortie_min, couches=couches,
+                    nb_pas=nb_pas,
                     depart_utc=depart.isoformat(), version_gabarit=VERSION_GABARIT,
                     empreinte_modele=empreinte_modele(maillage.id, forcages.id, ks_mm, pas_s, couches))
     res = Resultat(mode, maillage, forcages, reglages, cas, f"t3d_{zone['id']}.cas", resultats)
@@ -198,11 +252,17 @@ def controler(res: Resultat) -> list[Controle]:
     except Exception as erreur:
         liste.append(Controle("Fichier de bord", BLOQUANT, f"illisible : {erreur}"))
     # Pas de temps et durée
-    propose = float(mm.get("pas_de_temps_propose_s", r["pas_s"]))
-    minutes = 20.0 * (mm["noeuds"] / 25694) * (r["couches"] / 9) * (r["nb_pas"] / 6480)
-    liste.append(Controle("Pas de temps et durée", ATTENTION if r["pas_s"] > propose * 1.5 else OK,
-                          f"pas de {r['pas_s']:g} s (proposé par le maillage : {propose:g} s), {r['nb_pas']} pas, "
-                          f"{r['duree_h']:g} h simulées ; environ {minutes:.0f} min sur 4 cœurs du hub"))
+    voyant, avis = avis_pas(res.maillage, r["pas_s"])
+    sortie_min = float(r.get("sortie_min", SORTIE_MIN))
+    est = estimation_manifeste(mm, r["duree_h"], r["pas_s"], sortie_min)
+    liste.append(Controle("Pas de calcul et durée", voyant,
+                          f"pas de calcul {r['pas_s']:g} s ({avis}), {r['nb_pas']} pas, {r['duree_h']:g} h simulées ; "
+                          f"environ {_duree_lisible(est['minutes'])} sur 4 cœurs du hub"))
+    liste.append(Controle("Résultats", ATTENTION if est["mo"] > ALERTE_RESULTATS_MO else OK,
+                          f"une sortie toutes les {sortie_min:g} min, soit {est['sorties']} sorties et environ "
+                          f"{_taille_lisible(est['mo'])} de résultats (2D et 3D)"
+                          + (f" ; au-delà de {ALERTE_RESULTATS_MO / 1000:g} Go, espacer les sorties"
+                             if est["mo"] > ALERTE_RESULTATS_MO else "")))
     chauffe = (pd.Timestamp(fm["debut_interet_utc"]) - pd.Timestamp(fm["depart_utc"])).total_seconds() / 3600
     liste.append(Controle("Chauffe", ATTENTION if chauffe < 0.5 else OK,
                           f"{chauffe:.1f} h entre le départ ("
@@ -275,7 +335,7 @@ Dépôt généré par Garonne numérique (étape 4) le {datetime.now():%d/%m/%Y}
 | Forçages | `bord.slf` : cotes et courants aux sections ouvertes (Gironde XL recalé sur le SHOM) |
 | Départ | {pd.Timestamp(r['depart_utc']):%d/%m/%Y %H:%M} UTC, {r['duree_h']:g} h, pas de {r['pas_s']:g} s |
 | Frottement | Nikuradse, ks = {r['ks_mm']:g} mm |
-| Résultats | `{res.resultats[0]}`, `{res.resultats[1]}` (sorties toutes les {SORTIE_MIN} min) |
+| Résultats | `{res.resultats[0]}`, `{res.resultats[1]}` (sorties toutes les {res.reglages.get('sortie_min', SORTIE_MIN):g} min) |
 | Empreinte du modèle | `{r['empreinte_modele']}` (la même que l'essai validé sur le hub) |
 
 Exports d'origine : maillage `{res.maillage.id}`, forçages `{res.forcages.id}`.

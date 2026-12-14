@@ -212,7 +212,7 @@ def test_chauffe_sur_gironde_xl_ou_maree_recopiee(donnees, monkeypatch):
     assert res.prechauffe_h > 0 and res.depart < prep.reel_min
     assert res.deformation.t_parent.min() >= sim.debut_fiable
     chauffe = next(c for c in res.controles if c.nom == "Chauffe")
-    assert chauffe.statut == ctl.ATTENTION and "recopiée" in chauffe.detail
+    assert chauffe.statut == ctl.OK and "recopiée" in chauffe.detail     # information, pas une alerte
     surface = res.conditions.Z[:, -1, :].mean(1)
     pas_normal = np.abs(np.diff(surface)).max()
     assert pas_normal < 0.5                                     # pas de saut au raccord (fondu)
@@ -223,6 +223,42 @@ def test_chauffe_sur_gironde_xl_ou_maree_recopiee(donnees, monkeypatch):
     # même période, commencée assez tard : la chauffe tient dans Gironde XL
     res2 = fch.calculer(m, sim, prep.debut_min(2.0, "modele").ceil("h"), duree_h=12, chauffe_h=2.0, preparation=prep)
     assert res2.prechauffe_h == 0
+
+
+def test_recalage_mi_marees(donnees, monkeypatch):
+    """Le SHOM a sa montée et sa descente en retard sur Gironde XL, en plus des étales : avec les repères à
+    mi-marée, la courbe recalée suit nettement mieux qu'avec les seules pleines et basses mers."""
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+
+    def obs(site, debut, fin):          # 35 min de retard en plus à mi-marée, rien aux étales
+        idx = pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")
+        th = (idx - JOUR).total_seconds().to_numpy() / 3600
+        phase = 2 * np.pi * (th - 115 / 60 - 2.0) / PERIODE_H
+        retard = pd.to_timedelta(35 * np.sin(phase) ** 2, unit="min")
+        return pd.Series(shom_ign69(idx - retard).to_numpy(), index=idx) + maregraphes.MAREGRAPHES[site]["dzhref"]
+
+    res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs)
+    rec = res.recalage
+    assert rec.avance_montee is not None and len(rec.mi_marees) >= 4
+    assert rec.avance_montee > rec.avance_PM and rec.avance_descente > rec.avance_PM
+    sans = recalage.Recalage(**{**{k: v for k, v in rec.en_dict().items() if k not in ("nb_PM", "nb_BM")},
+                                "avance_montee": None, "avance_descente": None})
+    sans.paires = rec.paires
+
+    def rmse(r):
+        n = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs,
+                         preparation=fch.Preparation(**{**fch.preparer(m, sim, observations=obs).__dict__,
+                                                        "recalage": r})).niveaux_maregraphe()
+        ok = n.shom.notna() & (n.index >= res.debut_interet)
+        return float(np.sqrt(((n.parent_recale - n.shom)[ok] ** 2).mean()))
+
+    avec, sans_mi = rmse(rec), rmse(sans)
+    assert avec < 0.6 * sans_mi, (avec, sans_mi)
+    assert "mi-marée" in next(c.detail for c in res.controles if c.nom == "Recalage SHOM")
 
 
 def test_avis_chauffe():

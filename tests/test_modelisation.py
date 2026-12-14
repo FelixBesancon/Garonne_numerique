@@ -120,3 +120,21 @@ def test_suivi(entrees):
     assert s["etat"] == "en cours" and s["pourcentage"] == pytest.approx(50, abs=1)
     (essai.dossier / "calcul.log").write_text(f" ITERATION {nb}\n CORRECT END OF RUN\n")
     assert mod.suivi(essai.dossier)["etat"] == "terminé"
+
+
+def test_essai_court_sorties_et_estimation(entrees):
+    """Essai court = la chauffe des forçages puis une demi-marée ; pas des sorties réglable ; avis et estimation."""
+    m, f, _ = entrees
+    court = mod.duree_essai_court(f)
+    assert court >= mod.chauffe_des_forcages(f) + mod.ESSAI_APRES_DEBUT_H
+    assert court <= f.manifeste["duree_calcul_h"]
+    pas = m.manifeste["pas_de_temps_propose_s"]
+    res = mod.calculer(m, f, "essai", court, pas_s=pas, sortie_min=5)
+    assert int(_valeur(res.cas, "GRAPHIC PRINTOUT PERIOD")) == round(5 * 60 / pas)
+    assert res.reglages["sortie_min"] == 5
+    resultats = next(c for c in res.controles if c.nom == "Résultats")
+    assert "toutes les 5 min" in resultats.detail
+    assert mod.avis_pas(m, pas)[0] == ctl.OK
+    assert mod.avis_pas(m, 2 * pas)[0] == ctl.ATTENTION
+    e5, e10 = mod.estimation(m, court, pas, 5), mod.estimation(m, court, pas, 10)
+    assert e5["sorties"] > e10["sorties"] and e5["mo"] > e10["mo"] and e5["minutes"] == e10["minutes"]

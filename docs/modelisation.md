@@ -9,13 +9,19 @@ lui-même : il écrit le dossier du modèle et, pour un essai, lance le calcul s
 | | Essai sur le hub | Dépôt Lisos |
 |---|---|---|
 | Dossier | `exports/4_modelisation/essais/` | `exports/4_modelisation/lisos/` |
-| Durée simulée | **courte (9 h)** par défaut, ou toute la période des forçages | toujours toute la période |
+| Durée simulée | **essai court** (la chauffe, puis une demi-marée de la période) ou **calcul complet** (toute la période des forçages) | toujours toute la période |
 | En plus du modèle | `lancer.sh` (environnement TELEMAC du hub, 4 cœurs, en arrière-plan) | `lisos.json`, `.lisos.toml`, `README.md` |
-| Suite | « Lancer l'essai », « Suivre l'essai », puis `5_validation` | pousser sur le dépôt GitLab de l'étude, puis « Run Job » sur Lisos |
+| Suite | « Lancer l'essai court » ou « Lancer le calcul complet » (l'avancement s'affiche tout seul), puis `5_validation` | pousser sur le dépôt GitLab de l'étude, puis « Run Job » sur Lisos |
 
-L'essai court de 9 h passe la première basse mer : c'est le moment où un modèle mal réglé décroche
-(bancs découvrants, vitesses de jusant). À Ambès, il dure environ 20 min sur 4 cœurs, comme l'essai du
-modèle v3.1.
+L'essai court simule **toute la chauffe, puis une demi-marée de la période étudiée** (6 h 30, d'une étale à
+la suivante) : c'est là qu'un modèle mal réglé décroche (bancs découvrants, courants forts de la montée ou de
+la descente). Sa durée dépend donc des forçages, de 9 à 14 h environ (`duree_essai_court`). Il était fixé à
+9 h auparavant ; avec une chauffe plus longue (départ à l'étale, marée recopiée), 9 h ne couvraient plus
+qu'une ou deux heures de la période. À Ambès, 9 h simulées prennent environ 20 min sur 4 cœurs.
+
+Dans le notebook, on **prépare** d'abord le modèle (fichier de calcul et contrôles, rien n'est écrit), puis
+on choisit : essai court, calcul complet, ou dépôt Lisos. Le temps de calcul et le volume des résultats des
+deux durées sont estimés sous les curseurs.
 
 Le modèle de chaque sortie contient : le fichier de calcul `t3d_<zone>.cas`, `geometrie.slf` et
 `conditions.cli` (copiés du maillage), `bord.slf` (copié des forçages), `user_fortran/user_mesh_transf.f`
@@ -32,7 +38,7 @@ manifestes :
 | `ORIGINAL DATE OF TIME`, `ORIGINAL HOUR OF TIME` | départ des forçages (étale avant la période d'intérêt) |
 | `TIME STEP` | proposé par le maillage (modifiable) |
 | `NUMBER OF TIME STEPS` | durée simulée / pas de temps |
-| `GRAPHIC PRINTOUT PERIOD` | une sortie toutes les 10 min |
+| `GRAPHIC PRINTOUT PERIOD` | une sortie toutes les 10 min par défaut, réglable (curseur « Pas des sorties », de 1 à 60 min) |
 | `NUMBER OF HORIZONTAL LEVELS` | couches du maillage |
 | `INITIAL ELEVATION` | cote moyenne des sections au départ (forçages) |
 | `PRESCRIBED ELEVATIONS`, `OPTION FOR LIQUID BOUNDARIES` | une valeur par section ouverte |
@@ -64,8 +70,8 @@ durée n'entre pas dans l'empreinte, puisque l'essai court sert justement à val
 
 Le bouton « Lancer l'essai » exécute `lancer.sh`, qui charge l'environnement TELEMAC du hub (configuration
 `gfortranHPC`) et lance `telemac3d.py --ncsize 4` en arrière-plan. Le calcul **continue** si le notebook
-ou le navigateur est fermé. L'avancement se lit dans `calcul.log` : bouton « Suivre l'essai », section 6
-du notebook, ou `tail -f calcul.log` dans un terminal.
+ou le navigateur est fermé. L'avancement se lit dans `calcul.log` : il s'affiche tout seul sous les boutons
+(mis à jour toutes les 30 s), dans la section 6 du notebook, ou par `tail -f calcul.log` dans un terminal.
 
 ## Pousser un dépôt sur Lisos
 

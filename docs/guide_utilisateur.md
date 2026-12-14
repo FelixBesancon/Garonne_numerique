@@ -177,13 +177,14 @@ s'alimente lui-même) dans [forcages.md](forcages.md).
 Assemble un maillage et des forçages faits pour lui en un modèle TELEMAC-3D.
 
 1. *Run → Run All Cells*.
-2. Dans le formulaire (section 4), choisir le **maillage**, les **forçages**, la **sortie** : **essai sur
-   le hub** (court, 9 h, ou complet) ou **dépôt Lisos** (toujours complet). Garder le frottement et le pas
-   de temps proposés.
-3. **« Préparer l'aperçu »** : contrôles et fichier de calcul. Rien n'est écrit.
-4. **« Exporter ce modèle »**, puis ouvrir le **📊 Rapport**.
-5. Pour un essai : **« Lancer l'essai »**, puis **« Suivre l'essai »** de temps en temps. Le calcul
-   continue si le notebook est fermé. Pour un dépôt Lisos : les commandes GitLab sont dans le rapport.
+2. Dans le formulaire (section 4), choisir le **maillage** et les **forçages**. Garder le frottement et le
+   pas de calcul proposés ; régler le **pas des sorties** (10 min par défaut). Le temps de calcul estimé
+   de l'essai court et du calcul complet s'affiche dessous.
+3. **« Préparer le modèle »** : contrôles et fichier de calcul. Rien n'est écrit.
+4. Puis **« Lancer l'essai court »** (à faire d'abord), **« Lancer le calcul complet »** ou **« Préparer le
+   dépôt Lisos »**. Le dossier est écrit à ce moment ; l'avancement d'un calcul s'affiche tout seul, et le
+   calcul continue si le notebook est fermé. Pour un dépôt Lisos : les commandes GitLab sont dans le
+   rapport.
 
 **Ce que vérifient les contrôles** : les forçages viennent bien de ce maillage, le fichier de bord
 correspond aux sections, aux plans et à la durée, les mots-clés sont connus de TELEMAC. Le voyant d'un
