@@ -102,3 +102,29 @@ def en_png_base64(fig, dpi=110) -> str:
     fig.savefig(tampon, format="png", dpi=dpi)
     plt.close(fig)
     return base64.b64encode(tampon.getvalue()).decode("ascii")
+
+
+def figure_apercu_local(maillage, carre, ap, finesse, taille=(8, 8)):
+    """Aperçu local : triangles du maillage sur le carré, sondages du fond en couleur de famille."""
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=taille)
+    xmin, ymin, xmax, ymax = carre.bounds
+    f = ap.fond
+    dedans = f[(f.x >= xmin) & (f.x <= xmax) & (f.y >= ymin) & (f.y <= ymax)]
+    couleurs = {"souilles": "#c0392b", "chenal": "#1f6fb2", "generaux": "#2e8b57"}
+    for fam, c in couleurs.items():
+        pts = dedans[dedans.famille == fam]
+        if len(pts):
+            ax.scatter(pts.x, pts.y, s=3, color=c, alpha=.35, label=f"sondages : {fam}", zorder=1)
+    ax.triplot(maillage.x, maillage.y, maillage.ikle, color="#333", lw=.35, zorder=2)
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
+    ax.set_aspect("equal")
+    l = maillage.longueur_aretes()
+    noeuds = f"{maillage.noeuds:,}".replace(",", " ")
+    ax.set_title(f"Aperçu local ({xmax - xmin:.0f} m de côté) : {noeuds} nœuds, "
+                 f"mailles de {np.percentile(l, 5):.0f} à {np.percentile(l, 95):.0f} m", fontsize=10)
+    ax.legend(fontsize=8, loc="upper right", markerscale=3)
+    ax.set_xticks([]); ax.set_yticks([])
+    fig.tight_layout()
+    return fig
