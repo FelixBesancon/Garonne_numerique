@@ -328,3 +328,32 @@ def ouvrir(dossier: Path | str) -> dict:
     return {"export": export, "manifeste": export.manifeste,
             "geometrie": selafin.Selafin.ouvrir(export.chemin("geometrie.slf")),
             "cli": cli.lire_cli(export.chemin("conditions.cli"))}
+
+
+# ---------------------------------------------------------------- distance à la mer (le long du fleuve)
+@lru_cache(maxsize=2)
+def distance_a_la_mer(chemin: str | None = None):
+    """Distance à la mer (m) **le long du fleuve**, en tout point : plus court chemin sur les arêtes du
+    maillage de Gironde XL depuis sa frontière en mer. Sert à reconnaître l'aval (le plus près de la mer),
+    même dans un méandre ou d'un bras à l'autre. Sans girgc93.cli : distance à vol d'oiseau à
+    l'embouchure (moins sûre dans les méandres). Renvoie une fonction (x, y) -> distance."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    from scipy.spatial import cKDTree
+    chemin = str(chemin or geometrie_parent())
+    s = selafin.Selafin.ouvrir(chemin)
+    n = s.npoin2
+    x, y = s.x[:n], s.y[:n]
+    arbre = cKDTree(np.c_[x, y])
+    try:
+        mer = dict(domaines.frontieres_parent(chemin))["mer"]
+        sources = np.unique(arbre.query(np.asarray(mer.coords))[1])
+        t = s.triangles_2d()
+        a = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+        longueur = np.hypot(x[a[:, 0]] - x[a[:, 1]], y[a[:, 0]] - y[a[:, 1]])
+        graphe = coo_matrix((longueur, (a[:, 0], a[:, 1])), shape=(n, n)).tocsr()
+        distance = dijkstra(graphe, directed=False, indices=sources, min_only=True)
+    except (FileNotFoundError, KeyError, ValueError):
+        from garonne.maillage.carte import EMBOUCHURE
+        distance = np.hypot(x - EMBOUCHURE[0], y - EMBOUCHURE[1])
+    return lambda px, py: distance[arbre.query(np.c_[np.ravel(px), np.ravel(py)])[1]]

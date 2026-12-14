@@ -4,7 +4,7 @@ Gironde XL est en avance sur la marée observée (de 15 min à Royan à près de
 marnage est trop grand en amont de Pauillac (constats du 09/09/2026, 7 marégraphes). On corrige le
 forçage au marégraphe le plus proche de la zone :
 
-- **extrema** (par défaut, méthode du modèle Ambès v3.1) : avance et écart de niveau mesurés
+- **extrema** (par défaut ; méthode reprise du premier modèle local d'Ambès, « v3.1 ») : avance et écart de niveau mesurés
   **séparément aux pleines mers (PM) et aux basses mers (BM)**, en comparant les extrema du parent à
   ceux du SHOM. Le temps du parent est « déformé » pour que chaque PM et chaque BM tombe à l'heure
   observée, et les niveaux sont recalés demi-marée par demi-marée (la correction passe progressivement
@@ -31,14 +31,14 @@ from scipy.signal import find_peaks
 
 from garonne.references.maregraphes import MAREGRAPHES
 
-MODES = {"extrema": "Pleines et basses mers séparées (modèle Ambès v3.1)",
-         "global": "Global : une avance, marnage et niveau moyen", "aucun": "Aucun : parent tel quel"}
+MODES = {"extrema": "Pleines et basses mers séparées",
+         "global": "Global : une avance, marnage et niveau moyen", "aucun": "Aucun : Gironde XL tel quel"}
 PAIRES_MIN = 2           # au moins 2 PM et 2 BM appariées pour estimer les écarts
 TOLERANCE_H = 4.0        # un extremum SHOM est apparié au plus proche extremum du parent de même type
 
 # Valeurs mesurées au Marquis le 09/09/2026 (5 PM et 5 BM), proposées quand le SHOM manque
 ECARTS_REFERENCE = {"Le Marquis": dict(avance_PM=103.6, avance_BM=140.8, dz_PM=0.58, dz_BM=-1.04,
-                                       source="Le Marquis, 09 au 11/09/2026 (modèle Ambès v3.1)")}
+                                       source="mesurés au Marquis du 09 au 11/09/2026")}
 
 
 def maregraphe_proche(x: float, y: float) -> str:

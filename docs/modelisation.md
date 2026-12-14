@@ -36,7 +36,7 @@ manifestes :
 | `NUMBER OF HORIZONTAL LEVELS` | couches du maillage |
 | `INITIAL ELEVATION` | cote moyenne des sections au départ (forçages) |
 | `PRESCRIBED ELEVATIONS`, `OPTION FOR LIQUID BOUNDARIES` | une valeur par section ouverte |
-| `FRICTION COEFFICIENT FOR THE BOTTOM` | ks en mm (7 mm par défaut, comme v3.1) |
+| `FRICTION COEFFICIENT FOR THE BOTTOM` | ks en mm (7 mm par défaut, comme v3.1 ; Gironde XL : ks par zones, de 0,01 à 73 mm) |
 | `CORIOLIS COEFFICIENT` | 2 Ω sin(latitude) au centre de la zone |
 
 Le fichier est écrit **sans accents** : Lisos le relit, et TELEMAC n'aime pas les caractères spéciaux.

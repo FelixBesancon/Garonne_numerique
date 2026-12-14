@@ -307,3 +307,43 @@ def test_domaine_complet_gironde_xl(monkeypatch, tmp_path):
     assert ctl.exportable(res.controles), ctl.texte(res.controles)
     # loin des sondages, les mailles suivent Gironde XL (bien plus grandes au large)
     assert res.maillage.longueur_aretes().max() > 1000
+
+
+def test_carte_reperes_et_rectangle():
+    """Carte : zone entre deux repères, et repères tirés d'un rectangle (aval côté embouchure)."""
+    from shapely.geometry import box as boite
+    from garonne.maillage import carte
+    z = carte.zone_entre((1000.0, 0.0), (0.0, 1000.0))          # vers le nord-ouest
+    assert z["cap_aval_deg"] == pytest.approx(315) and z["s_max"] == -z["s_min"] == pytest.approx(707, abs=1)
+    assert (z["centre_x"], z["centre_y"]) == (500.0, 500.0)
+    # un fleuve droit de 300 m de large, orienté au cap 313 (Ambès), autour du centre de la zone d'Ambès
+    zone = ZONE
+    xs, ys = zone.vers_xy(np.array([-5000, 5000, 5000, -5000]), np.array([-150, -150, 150, 150]))
+    eau = Polygon(np.c_[xs, ys])
+    cx, cy = zone.centre_x, zone.centre_y
+    amont, aval = carte.reperes_du_rectangle(eau, boite(cx - 800, cy - 800, cx + 800, cy + 800))
+    z = carte.zone_entre(amont, aval)
+    assert z["cap_aval_deg"] == pytest.approx(313, abs=3)       # l'aval vers l'embouchure (nord-ouest)
+    assert abs(z["centre_x"] - cx) < 50 and abs(z["centre_y"] - cy) < 50
+    with pytest.raises(ValueError):
+        carte.reperes_du_rectangle(eau, boite(cx + 20000, cy, cx + 21000, cy + 1000))
+
+
+def test_aval_toujours_vers_la_mer():
+    """Les repères s'ordonnent : l'aval est le plus près de la mer en suivant le fleuve."""
+    import os
+    from garonne.maillage import carte
+    loin = lambda x, y: np.array([float(x)])                    # distance fictive : x croissant vers l'amont
+    assert carte.ordonner((10.0, 0.0), (20.0, 0.0), loin) == ((20.0, 0.0), (10.0, 0.0))
+    assert carte.ordonner((20.0, 0.0), (10.0, 0.0), loin) == ((20.0, 0.0), (10.0, 0.0))
+    geo = os.environ.get("GARONNE_GEOMETRIE_PARENT")
+    if not geo or not domaines.chemin_cli_parent(geo).exists():
+        pytest.skip("géométrie de Gironde XL et girgc93.cli non disponibles")
+    d = chaine.distance_a_la_mer(geo)
+    vers = lambda lon, lat: carte.VERS_L93.transform(lon, lat)
+    pauillac, ambes, bacalan, pont_de_pierre = (vers(-0.74, 45.20), vers(-0.5613, 45.0038),
+                                                vers(-0.553, 44.865), vers(-0.565, 44.838))
+    km = [float(d(*p)[0]) for p in (pauillac, ambes, bacalan, pont_de_pierre)]
+    assert km == sorted(km)                                      # de l'aval vers l'amont, méandre de Bordeaux compris
+    assert carte.ordonner(pont_de_pierre, bacalan, d) == (pont_de_pierre, bacalan)
+    assert carte.ordonner(bacalan, pont_de_pierre, d) == (pont_de_pierre, bacalan)
