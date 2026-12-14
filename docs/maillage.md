@@ -56,10 +56,14 @@ Gironde XL. Aux étapes suivantes : les forçages imposent les cotes et vitesses
 quelles** à ses propres frontières (recalage « aucun » proposé, pas d'ajustement de débit), et la
 validation compare l'essai à tous les marégraphes du domaine.
 
-**La carte.** Le formulaire montre la zone sur une carte (OpenStreetMap ou orthophoto IGN) : contour en
-eau de Gironde XL, centre, axe et zone d'intérêt, puis le domaine et ses frontières ouvertes. Pour une
-zone personnalisée, mode « Clic = centre », cliquer sur le poste ou le tronçon, puis cliquer un peu plus
-en aval : le centre et le cap se remplissent ; la zone d'intérêt et la marge se règlent dans le formulaire.
+**La carte.** Le formulaire montre la zone sur une carte : contour en eau de Gironde XL, zone d'intérêt
+(orange) et sections ouvertes (pointillés), puis le domaine et ses frontières ouvertes. Pour définir une
+zone, faire glisser les repères **Amont** (rouge) et **Aval** (bleu) aux deux bouts du tronçon étudié, ou
+tracer un **rectangle** autour (outil carré) : les repères se placent aux deux bouts de la partie en eau
+du rectangle (selon son axe principal), l'aval du côté de l'embouchure. La zone d'intérêt va d'un repère à
+l'autre, la **marge** place les sections au-delà ; centre, cap, s min et s max se remplissent et restent
+modifiables. Le reste du temps, la carte sert seulement à naviguer. Fond de carte au choix : plan
+OpenStreetMap, photos aériennes IGN, satellite (Esri), plan IGN.
 
 ### 2. La finesse
 

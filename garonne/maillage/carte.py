@@ -1,39 +1,88 @@
 """
 carte.py : carte interactive de la zone à mailler (notebook 2_maillage), avec ipyleaflet.
 
-Ce que montre la carte : le contour en eau de Gironde XL, l'axe de la zone (centre et direction de
-l'aval), la zone d'intérêt, et, une fois le domaine affiché, le domaine et ses frontières ouvertes.
+La carte montre le contour en eau de Gironde XL, la zone d'intérêt et les deux sections ouvertes (là où
+le domaine sera coupé), puis, après « Afficher le domaine », le domaine et ses frontières ouvertes.
 
-Pour définir une zone personnalisée sur la carte : mode « Clic = centre », cliquer sur le poste ou le
-tronçon étudié ; puis mode « Clic = vers l'aval », cliquer un peu plus en aval sur le fleuve (le cap
-est calculé). Les champs du formulaire se remplissent ; la zone d'intérêt et la marge se règlent
-ensuite dans le formulaire.
+Deux façons de définir une zone (14/12/2026) :
+- **faire glisser les repères** 🔴 Amont et 🔵 Aval aux deux bouts du tronçon étudié ;
+- **tracer un rectangle** (outil carré, à gauche de la carte) autour du tronçon : les repères se placent
+  aux deux bouts de la partie en eau du rectangle, l'aval du côté de l'embouchure.
+La zone d'intérêt va d'un repère à l'autre ; la marge (formulaire) place les sections au-delà. Le reste
+du temps, un clic ou un glisser sur la carte sert seulement à naviguer.
 
-Les tuiles (OpenStreetMap, orthophoto IGN) sont chargées par le navigateur, pas par le serveur.
+Fond de carte au choix : plan OpenStreetMap, photos aériennes IGN, satellite (Esri), plan IGN. Les tuiles
+sont chargées par le navigateur, pas par le serveur.
 """
 from __future__ import annotations
 
 import numpy as np
 from pyproj import Transformer
-from shapely.geometry import LineString, Polygon, mapping
+from shapely.geometry import LineString, Polygon, box, mapping
 from shapely.ops import transform
 
 VERS_WGS84 = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
 VERS_L93 = Transformer.from_crs("EPSG:4326", "EPSG:2154", always_xy=True)
-URL_ORTHO_IGN = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
-                 "&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}"
-                 "&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg")
+EMBOUCHURE = VERS_L93.transform(-1.07, 45.57)          # entre Royan et Le Verdon : « vers l'aval »
+_WMTS_IGN = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={couche}"
+             "&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={{z}}&TILEROW={{y}}&TILECOL={{x}}&FORMAT={format}")
+FONDS = {
+    "Plan (OpenStreetMap)": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap", 19),
+    "Photos aériennes IGN": (_WMTS_IGN.format(couche="ORTHOIMAGERY.ORTHOPHOTOS", format="image/jpeg"),
+                             "IGN Géoplateforme", 19),
+    "Satellite (Esri)": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+                         "Esri, Maxar, Earthstar Geographics", 19),
+    "Plan IGN": (_WMTS_IGN.format(couche="GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", format="image/png"),
+                 "IGN Géoplateforme", 18),
+}
 COULEURS_OUVERTES = ("#c0392b", "#1f6fb2", "#2e8b57", "#8e44ad")
+LONGUEUR_MIN_M = 100.0
 
 
 def en_wgs84(geom):
     return transform(lambda x, y, z=None: VERS_WGS84.transform(x, y), geom)
 
 
-def cap_depuis(centre_xy, point_xy) -> float:
-    """Cap (degrés depuis le nord Lambert) du centre vers un point, comme Zone.cap_aval_deg."""
-    dx, dy = point_xy[0] - centre_xy[0], point_xy[1] - centre_xy[1]
+def cap_depuis(depart_xy, arrivee_xy) -> float:
+    """Cap (degrés depuis le nord Lambert) d'un point vers un autre, comme Zone.cap_aval_deg."""
+    dx, dy = arrivee_xy[0] - depart_xy[0], arrivee_xy[1] - depart_xy[1]
     return float(np.degrees(np.arctan2(dx, dy)) % 360)
+
+
+def zone_entre(amont_xy, aval_xy) -> dict:
+    """Centre, cap et zone d'intérêt d'une zone qui va du repère amont au repère aval."""
+    a, b = np.asarray(amont_xy, float), np.asarray(aval_xy, float)
+    longueur = float(np.hypot(*(b - a)))
+    c = (a + b) / 2
+    return dict(centre_x=round(float(c[0]), 2), centre_y=round(float(c[1]), 2),
+                cap_aval_deg=round(cap_depuis(a, b), 1), s_min=round(-longueur / 2), s_max=round(longueur / 2))
+
+
+def reperes_du_rectangle(eau, rectangle) -> tuple[tuple, tuple]:
+    """Les deux bouts (amont, aval) de la partie en eau d'un rectangle (Lambert-93), l'aval du côté de
+    l'embouchure. Axe : l'axe principal (le plus long) de la surface en eau du rectangle."""
+    piece = eau.intersection(rectangle)
+    if piece.is_empty or piece.area < 1.0:
+        raise ValueError("Pas d'eau dans le rectangle : le tracer sur le fleuve.")
+    import shapely
+    xmin, ymin, xmax, ymax = piece.bounds
+    gx, gy = np.meshgrid(np.linspace(xmin, xmax, 80), np.linspace(ymin, ymax, 80))
+    dedans = shapely.contains_xy(piece, gx.ravel(), gy.ravel())
+    pts = np.c_[gx.ravel()[dedans], gy.ravel()[dedans]]
+    centre = pts.mean(axis=0) if len(pts) >= 3 else np.asarray(piece.centroid.coords[0])
+    if len(pts) >= 3:                                   # axe principal de la surface en eau
+        valeurs, vecteurs = np.linalg.eigh(np.cov((pts - centre).T))
+        u = vecteurs[:, int(np.argmax(valeurs))]
+    else:
+        u = np.array([1.0, 0.0])
+    u = u / np.hypot(*u)
+    if u @ (np.asarray(EMBOUCHURE) - centre) < 0:      # u pointe vers l'aval
+        u = -u
+    points = np.vstack([np.asarray(g.exterior.coords) for g in getattr(piece, "geoms", [piece])])
+    t = (points - centre) @ u
+    milieu = centre + u * (t.max() + t.min()) / 2
+    demi = max((t.max() - t.min()) / 2, LONGUEUR_MIN_M / 2)
+    return tuple(milieu - u * demi), tuple(milieu + u * demi)
 
 
 def _geojson(geom, style, nom):
@@ -42,70 +91,138 @@ def _geojson(geom, style, nom):
                    style=style, name=nom)
 
 
-class CarteZone:
-    """La carte et ses calques. on_centre(x, y) et on_aval(cap) sont appelés au clic (Lambert-93)."""
+def _latlon(x, y):
+    lon, lat = VERS_WGS84.transform(x, y)
+    return (lat, lon)
 
-    def __init__(self, eau, on_centre=None, on_aval=None, hauteur="520px"):
+
+class CarteZone:
+    """La carte, ses repères et ses calques. on_zone(dict) est appelé quand l'utilisateur déplace un
+    repère ou trace un rectangle (clés de zone_entre)."""
+
+    def __init__(self, eau, on_zone=None, hauteur="520px"):
         import ipywidgets as w
-        from ipyleaflet import LayersControl, Map, TileLayer, basemaps
-        self.on_centre, self.on_aval = on_centre, on_aval
-        lon, lat = VERS_WGS84.transform(419487.0, 6440170.0)
-        self.carte = Map(center=(lat, lon), zoom=12, basemap=basemaps.OpenStreetMap.Mapnik, scroll_wheel_zoom=True,
+        from ipyleaflet import AwesomeIcon, DrawControl, Map, Marker, TileLayer
+        self.eau, self.on_zone = eau, on_zone
+        url, attribution, zmax = FONDS["Plan (OpenStreetMap)"]
+        self.fond = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
+        self.carte = Map(center=_latlon(419487.0, 6440170.0), zoom=12, basemap=self.fond, scroll_wheel_zoom=True,
                          layout=w.Layout(height=hauteur, width="100%"))
-        self.carte.add(TileLayer(url=URL_ORTHO_IGN, name="Orthophoto IGN", attribution="IGN Géoplateforme",
-                                 max_zoom=19, visible=False))
-        simple = eau.simplify(30)
-        self.carte.add(_geojson(simple, {"color": "#555", "weight": 1, "fillColor": "#9cc3e6", "fillOpacity": 0.25},
-                                "Gironde XL (en eau)"))
-        self.carte.add(LayersControl(position="topright"))
-        self.mode = w.ToggleButtons(options=[("Clic = rien", "rien"), ("Clic = centre", "centre"),
-                                             ("Clic = vers l'aval", "aval")], value="rien",
-                                    description="Sur la carte", style={"description_width": "170px", "button_width": "auto"})
+        self.carte.add(_geojson(eau.simplify(30), {"color": "#555", "weight": 1, "fillColor": "#9cc3e6",
+                                                    "fillOpacity": 0.25}, "Gironde XL (en eau)"))
+        self._interne = False
+        self.amont = Marker(location=_latlon(419000, 6440600), draggable=True, title="Amont",
+                            icon=AwesomeIcon(name="arrow-up", marker_color="red", icon_color="white"))
+        self.aval = Marker(location=_latlon(420000, 6439700), draggable=True, title="Aval",
+                           icon=AwesomeIcon(name="arrow-down", marker_color="blue", icon_color="white"))
+        for m in (self.amont, self.aval):
+            m.observe(self._repere_deplace, names="location")
+        self._reperes_visibles = False
+        dessin = DrawControl(polyline={}, polygon={}, circlemarker={}, circle={}, marker={},
+                             rectangle={"shapeOptions": {"color": "#f39c12", "weight": 2, "fillOpacity": 0.1}})
+        dessin.on_draw(self._rectangle)
+        self.dessin = dessin
+        self.carte.add(dessin)
+        self.choix_fond = w.Dropdown(options=list(FONDS), value="Plan (OpenStreetMap)", description="Fond de carte",
+                                     style={"description_width": "170px"}, layout=w.Layout(width="420px"))
+        self.choix_fond.observe(self._changer_fond, names="value")
+        self.ramener = w.Button(description="Ramener les repères ici", icon="crosshairs",
+                                tooltip="Place les repères Amont et Aval au centre de la vue")
+        self.ramener.on_click(self._ramener)
         self.message = w.HTML()
         self._calques = []
-        self._centre = None
-        self.carte.on_interaction(self._clic)
-        self.widget = w.VBox([self.mode, self.message, self.carte])
+        self.widget = w.VBox([w.HBox([self.choix_fond, self.ramener]), self.message, self.carte])
 
-    # ---------------------------------------------------------------- clics
-    def _clic(self, **evenement):
-        if evenement.get("type") != "click" or self.mode.value == "rien":
+    # ---------------------------------------------------------------- fond de carte
+    def _changer_fond(self, changement):
+        from ipyleaflet import TileLayer
+        url, attribution, zmax = FONDS[changement["new"]]
+        nouveau = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
+        self.carte.substitute(self.fond, nouveau)
+        self.fond = nouveau
+
+    # ---------------------------------------------------------------- repères et rectangle
+    def _xy(self, marker):
+        lat, lon = marker.location
+        return VERS_L93.transform(lon, lat)
+
+    def _signaler(self):
+        if self.on_zone:
+            self.on_zone(zone_entre(self._xy(self.amont), self._xy(self.aval)))
+
+    def _repere_deplace(self, _changement):
+        if self._interne:
             return
-        lat, lon = evenement["coordinates"]
+        if np.hypot(*np.subtract(self._xy(self.aval), self._xy(self.amont))) < LONGUEUR_MIN_M:
+            self.message.value = "<i>Repères trop proches : les écarter d'au moins 100 m.</i>"
+            return
+        self.message.value = ""
+        self._signaler()
+
+    def _placer_reperes(self, amont_xy, aval_xy):
+        self._interne = True
+        self.amont.location, self.aval.location = _latlon(*amont_xy), _latlon(*aval_xy)
+        self._interne = False
+        if not self._reperes_visibles:
+            self.carte.add(self.amont)
+            self.carte.add(self.aval)
+            self._reperes_visibles = True
+
+    def _cacher_reperes(self):
+        if self._reperes_visibles:
+            self.carte.remove(self.amont)
+            self.carte.remove(self.aval)
+            self._reperes_visibles = False
+
+    def _rectangle(self, _controle, action, geo_json):
+        if action != "created":
+            return
+        coords = np.asarray(geo_json["geometry"]["coordinates"][0])
+        x, y = VERS_L93.transform(coords[:, 0], coords[:, 1])
+        self.dessin.clear()
+        try:
+            amont, aval = reperes_du_rectangle(self.eau, box(min(x), min(y), max(x), max(y)))
+        except ValueError as erreur:
+            self.message.value = f"<i>{erreur}</i>"
+            return
+        self.message.value = ""
+        self._placer_reperes(amont, aval)
+        self._signaler()
+
+    def _ramener(self, _=None):
+        lat, lon = self.carte.center
         x, y = VERS_L93.transform(lon, lat)
-        if self.mode.value == "centre":
-            if self.on_centre:
-                self.on_centre(round(x, 2), round(y, 2))
-            self.message.value = "<i>Centre placé. Mode « vers l'aval » : cliquer un peu plus en aval sur le fleuve.</i>"
-            self.mode.value = "aval"
-        elif self.mode.value == "aval" and self._centre is not None:
-            if self.on_aval:
-                self.on_aval(round(cap_depuis(self._centre, (x, y)), 1))
-            self.message.value = "<i>Cap calculé. Régler la zone d'intérêt et la marge dans le formulaire.</i>"
-            self.mode.value = "rien"
+        a, b = self._xy(self.amont), self._xy(self.aval)
+        u = np.subtract(b, a) / max(np.hypot(*np.subtract(b, a)), 1e-9)
+        demi = min(max(np.hypot(*np.subtract(b, a)) / 2, 300.0), 2000.0)
+        self._placer_reperes((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi))
+        self._signaler()
 
     # ---------------------------------------------------------------- dessin
     def dessiner(self, zone, domaine=None, recentrer: bool = False):
-        """Axe et zone d'intérêt d'une zone ; domaine et frontières ouvertes s'ils sont donnés."""
-        from ipyleaflet import CircleMarker, LayerGroup
+        """Repères, zone d'intérêt et sections d'une zone ; domaine et frontières ouvertes s'ils sont donnés."""
+        from ipyleaflet import LayerGroup
         for calque in self._calques:
             self.carte.remove(calque)
         self._calques = []
-        self._centre = (zone.centre_x, zone.centre_y)
         groupe = LayerGroup(name="Zone")
-        if not getattr(zone, "complet", False):
+        complet = getattr(zone, "complet", False)
+        if complet:
+            self._cacher_reperes()
+        else:
+            xr, yr = zone.vers_xy([zone.s_min, zone.s_max], [0, 0])
+            self._placer_reperes((xr[0], yr[0]), (xr[1], yr[1]))
             x, y = zone.vers_xy([zone.s_min, zone.s_max, zone.s_max, zone.s_min], [-1500, -1500, 1500, 1500])
-            groupe.add(_geojson(Polygon(np.c_[x, y]), {"color": "#555", "weight": 1, "dashArray": "4 4", "fillOpacity": 0.05},
+            groupe.add(_geojson(Polygon(np.c_[x, y]).intersection(self.eau), {"color": "#f39c12", "weight": 1,
+                                                                             "fillColor": "#f39c12", "fillOpacity": 0.2},
                                 "zone d'intérêt"))
-            xa, ya = zone.vers_xy([zone.s_amont, zone.s_aval], [0, 0])
-            groupe.add(_geojson(LineString(np.c_[xa, ya]), {"color": "#333", "weight": 2}, "axe (vers l'aval)"))
-            xs, ys = zone.vers_xy([zone.s_aval], [0])
-            fin = VERS_WGS84.transform(xs[0], ys[0])
-            groupe.add(CircleMarker(location=(fin[1], fin[0]), radius=4, color="#333", fill_color="#333"))
-        lon, lat = VERS_WGS84.transform(zone.centre_x, zone.centre_y)
-        groupe.add(CircleMarker(location=(lat, lon), radius=6, color="#c0392b", fill_color="#c0392b", fill_opacity=1))
+            for s, couleur in ((zone.s_amont, COULEURS_OUVERTES[0]), (zone.s_aval, COULEURS_OUVERTES[1])):
+                xs, ys = zone.vers_xy([s, s], [-2500, 2500])
+                groupe.add(_geojson(LineString(np.c_[xs, ys]), {"color": couleur, "weight": 3, "dashArray": "6 6"},
+                                    "section"))
         if domaine is not None:
-            groupe.add(_geojson(domaine.polygone.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.1}, "domaine"))
+            groupe.add(_geojson(domaine.polygone.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.05},
+                                "domaine"))
             for (nom, ligne), couleur in zip(domaine.ouvertes, COULEURS_OUVERTES):
                 groupe.add(_geojson(ligne, {"color": couleur, "weight": 5}, f"frontière {nom}"))
         self.carte.add(groupe)
@@ -113,7 +230,10 @@ class CarteZone:
         if recentrer:
             if domaine is not None:
                 xmin, ymin, xmax, ymax = domaine.polygone.bounds
-                (lo0, la0), (lo1, la1) = VERS_WGS84.transform(xmin, ymin), VERS_WGS84.transform(xmax, ymax)
-                self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+            elif complet:
+                xmin, ymin, xmax, ymax = self.eau.bounds
             else:
-                self.carte.center = (lat, lon)
+                x, y = zone.vers_xy([zone.s_amont, zone.s_aval], [0, 0])
+                xmin, xmax, ymin, ymax = min(x) - 500, max(x) + 500, min(y) - 500, max(y) + 500
+            (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
+            self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
