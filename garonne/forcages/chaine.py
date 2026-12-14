@@ -222,9 +222,10 @@ class Preparation:
 
     def debut_min(self, chauffe_h: float, methode: str) -> pd.Timestamp:
         """Premier début de période d'intérêt possible. Sur Gironde XL : la première étale lisible plus
-        la chauffe. Avec la marée recopiée : le premier instant lisible (la chauffe se fait avant, recopiée)."""
-        if methode == "recopiee":
-            return self.reel_min
+        la chauffe. Avec la marée recopiée : le premier instant lisible plus le fondu (la chauffe se fait avant,
+        recopiée, et le fondu reste dans la chauffe)."""
+        if methode == "recopiee":                  # le fondu d'après le raccord reste dans la chauffe
+            return self.reel_min + pd.Timedelta(hours=FONDU_H)
         e = self.departs_possibles("modele")
         return (e.index[0] if len(e) else self.reel_min) + pd.Timedelta(hours=chauffe_h)
 
@@ -347,6 +348,10 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     tau = pd.date_range(depart, fin, freq=f"{pas_min}min")
     retard = ((p.reel_min - tau).total_seconds() / 3600).to_numpy()
     recopie = np.where(retard > 0, np.ceil(retard / PERIODE_MAREE_H - 1e-9), 0).astype(int)
+    if recopie.any() and debut_interet < p.reel_min + pd.Timedelta(hours=FONDU_H):
+        raise ValueError(f"Avec la marée recopiée, le fondu de {FONDU_H:g} h après le raccord doit rester dans la "
+                         f"chauffe : commencer au plus tôt le {p.reel_min + pd.Timedelta(hours=FONDU_H):%d/%m %H:%M} UTC. "
+                         f"{plage}")
     deform = _deformer_par_morceaux(z_parent, rec, tau, recopie)
     if deform.t_parent.min() < simulation.debut_fiable or deform.t_parent.max() > simulation.fin:
         raise ValueError(f"Instants de Gironde XL hors de ses heures fiables ({deform.t_parent.min():%d/%m %H:%M} à "

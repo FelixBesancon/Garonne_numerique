@@ -34,6 +34,7 @@ from garonne.references.maregraphes import MAREGRAPHES
 MODES = {"extrema": "Pleines et basses mers séparées",
          "global": "Global : une avance, marnage et niveau moyen", "aucun": "Aucun : Gironde XL tel quel"}
 PAIRES_MIN = 2           # au moins 2 PM et 2 BM appariées pour estimer les écarts
+DEFORMATION_MAX = 1.3    # compression (ou étirement) du temps tolérée entre une basse mer et la mi-marée voisine
 TOLERANCE_H = 4.0        # un extremum SHOM est apparié au plus proche extremum du parent de même type
 
 # Valeurs mesurées au Marquis le 09/09/2026 (5 PM et 5 BM), proposées quand le SHOM manque
@@ -215,13 +216,26 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
     if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None:
         # Repères à mi-marée : Gironde XL n'a pas la même forme de marée que l'observation ; caler seulement
         # les étales laisse la montée et la descente en retard (30 à 40 min à Ambès).
-        mp, mr = [], []
+        mp, mr, mi = [], [], {}                         # mi[k] : (heure parent, avance) du passage k → k+1
         for k in range(len(te) - 1):
             t = passage(zp, ext.heure.iloc[k], ext.heure.iloc[k + 1], 0.5 * (ze[k] + ze[k + 1]))
             if t is not None:
                 avance = rec.avance_montee if ze[k + 1] > ze[k] else rec.avance_descente
+                mi[k] = (h([t])[0], avance / 60)
                 mp.append(h([t])[0])
                 mr.append(h([t])[0] + avance / 60)
+        # La basse mer est longue et plate (à Ambès, dans Gironde XL comme au SHOM) : son heure est mal définie.
+        # Si caler son heure obligeait à comprimer ou étirer le temps de plus de DEFORMATION_MAX entre elle et une
+        # mi-marée voisine (la montée deviendrait trop rapide : débits et vitesses gonflés), elle ne fixe plus
+        # l'heure : son avance est la moyenne des mi-marées voisines. Elle garde son rôle pour la cote.
+        for j in range(len(te)):
+            voisins = [mi[k] for k in (j - 1, j) if k in mi]
+            if types[j] != "BM" or not voisins:
+                continue
+            rapports = [abs(te[j] - tm) / max(abs((te[j] + lag[j]) - (tm + am)), 1e-6) for tm, am in voisins]
+            if max(max(rapports), 1 / min(rapports)) > DEFORMATION_MAX:
+                lag[j] = np.mean([am for _, am in voisins])
+        tr = te + lag
         if mp:
             p_ = np.concatenate([te, mp])
             r_ = np.concatenate([tr, mr])
