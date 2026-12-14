@@ -13,8 +13,9 @@ aval que l'Aval, les deux repères s'échangent (distance_a_la_mer, méandres et
 La zone d'intérêt va d'un repère à l'autre ; la marge (formulaire) place les sections au-delà. Le reste
 du temps, un clic ou un glisser sur la carte sert seulement à naviguer.
 
-Fond de carte au choix : plan OpenStreetMap, photos aériennes IGN, satellite (Esri), plan IGN. Les tuiles
-sont chargées par le navigateur, pas par le serveur.
+Fond de carte : plan OpenStreetMap ou photos aériennes IGN, au choix dans le bouton des couches en haut à
+droite de la carte (qui permet aussi de masquer des couches). Les tuiles sont chargées par le navigateur,
+pas par le serveur.
 """
 from __future__ import annotations
 
@@ -28,14 +29,10 @@ VERS_L93 = Transformer.from_crs("EPSG:4326", "EPSG:2154", always_xy=True)
 EMBOUCHURE = VERS_L93.transform(-1.07, 45.57)          # entre Royan et Le Verdon : « vers l'aval »
 _WMTS_IGN = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={couche}"
              "&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={{z}}&TILEROW={{y}}&TILECOL={{x}}&FORMAT={format}")
-FONDS = {
+FONDS = {     # fonds de carte, au choix dans le bouton des couches (en haut à droite de la carte)
     "Plan (OpenStreetMap)": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap", 19),
-    "Photos aériennes IGN": (_WMTS_IGN.format(couche="ORTHOIMAGERY.ORTHOPHOTOS", format="image/jpeg"),
-                             "IGN Géoplateforme", 19),
-    "Satellite (Esri)": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-                         "Esri, Maxar, Earthstar Geographics", 19),
-    "Plan IGN": (_WMTS_IGN.format(couche="GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", format="image/png"),
-                 "IGN Géoplateforme", 18),
+    "Photos aériennes (IGN)": (_WMTS_IGN.format(couche="ORTHOIMAGERY.ORTHOPHOTOS", format="image/jpeg"),
+                               "IGN Géoplateforme", 19),
 }
 COULEURS_OUVERTES = ("#c0392b", "#1f6fb2", "#2e8b57", "#8e44ad")
 LONGUEUR_MIN_M = 100.0
@@ -107,24 +104,35 @@ def _latlon(x, y):
     return (lat, lon)
 
 
+def _carte(hauteur, zoom):
+    """Une carte ipyleaflet avec les deux fonds (plan, photos aériennes) et le bouton des couches."""
+    import ipywidgets as w
+    from ipyleaflet import LayersControl, Map, TileLayer
+    fonds = [TileLayer(url=url, attribution=attribution, max_zoom=zmax, name=nom, base=True, visible=(k == 0))
+             for k, (nom, (url, attribution, zmax)) in enumerate(FONDS.items())]
+    carte = Map(center=_latlon(419487.0, 6440170.0), zoom=zoom, basemap=fonds[0], scroll_wheel_zoom=True,
+                layout=w.Layout(height=hauteur, width="100%"))
+    for fond in fonds[1:]:
+        carte.add(fond)
+    carte.add(LayersControl(position="topright"))
+    return carte
+
+
 class CarteZone:
     """La carte, ses repères et ses calques. on_zone(dict) est appelé quand l'utilisateur déplace un
     repère ou trace un rectangle (clés de zone_entre)."""
 
     def __init__(self, eau, on_zone=None, hauteur="520px", distance_mer=None):
         import ipywidgets as w
-        from ipyleaflet import AwesomeIcon, DrawControl, Map, Marker, TileLayer
+        from ipyleaflet import AwesomeIcon, DrawControl, Marker
         self.eau, self.on_zone, self.distance_mer = eau, on_zone, distance_mer
-        url, attribution, zmax = FONDS["Plan (OpenStreetMap)"]
-        self.fond = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
-        self.carte = Map(center=_latlon(419487.0, 6440170.0), zoom=12, basemap=self.fond, scroll_wheel_zoom=True,
-                         layout=w.Layout(height=hauteur, width="100%"))
+        self.carte = _carte(hauteur, 12)
         self.carte.add(_geojson(eau.simplify(30), {"color": "#555", "weight": 1, "fillColor": "#9cc3e6",
                                                     "fillOpacity": 0.25}, "Gironde XL (en eau)"))
         self._interne = False
-        self.amont = Marker(location=_latlon(419000, 6440600), draggable=True, title="Amont",
+        self.amont = Marker(location=_latlon(419000, 6440600), draggable=True, title="Amont", name="Repère amont",
                             icon=AwesomeIcon(name="arrow-up", marker_color="red", icon_color="white"))
-        self.aval = Marker(location=_latlon(420000, 6439700), draggable=True, title="Aval",
+        self.aval = Marker(location=_latlon(420000, 6439700), draggable=True, title="Aval", name="Repère aval",
                            icon=AwesomeIcon(name="arrow-down", marker_color="blue", icon_color="white"))
         for m in (self.amont, self.aval):
             m.observe(self._repere_deplace, names="location")
@@ -134,23 +142,12 @@ class CarteZone:
         dessin.on_draw(self._rectangle)
         self.dessin = dessin
         self.carte.add(dessin)
-        self.choix_fond = w.Dropdown(options=list(FONDS), value="Plan (OpenStreetMap)", description="Fond de carte",
-                                     style={"description_width": "170px"}, layout=w.Layout(width="420px"))
-        self.choix_fond.observe(self._changer_fond, names="value")
         self.ramener = w.Button(description="Ramener les repères ici", icon="crosshairs",
                                 tooltip="Place les repères Amont et Aval au centre de la vue")
         self.ramener.on_click(self._ramener)
         self.message = w.HTML()
         self._calques = []
-        self.widget = w.VBox([w.HBox([self.choix_fond, self.ramener]), self.message, self.carte])
-
-    # ---------------------------------------------------------------- fond de carte
-    def _changer_fond(self, changement):
-        from ipyleaflet import TileLayer
-        url, attribution, zmax = FONDS[changement["new"]]
-        nouveau = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
-        self.carte.substitute(self.fond, nouveau)
-        self.fond = nouveau
+        self.widget = w.VBox([self.ramener, self.message, self.carte])
 
     # ---------------------------------------------------------------- repères et rectangle
     def _xy(self, marker):
@@ -259,56 +256,52 @@ class CarteZone:
 
 class CarteMaregraphes:
     """Carte du notebook 3 : domaine du maillage choisi, ses frontières ouvertes, et les marégraphes du
-    SHOM (celui qui sert au recalage en rouge). Un clic sur un marégraphe le choisit (on_choix(nom))."""
+    SHOM (celui qui sert au recalage en rouge). Le nom s'affiche au survol ; un clic choisit le
+    marégraphe (on_choix(nom))."""
 
-    def __init__(self, maregraphes: dict, on_choix=None, hauteur="420px"):
-        import ipywidgets as w
-        from ipyleaflet import Map, TileLayer
+    def __init__(self, maregraphes: dict, on_choix=None, hauteur="560px"):
         self.maregraphes, self.on_choix = maregraphes, on_choix
-        url, attribution, zmax = FONDS["Plan (OpenStreetMap)"]
-        self.fond = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
-        self.carte = Map(center=_latlon(419487.0, 6440170.0), zoom=10, basemap=self.fond, scroll_wheel_zoom=True,
-                         layout=w.Layout(height=hauteur, width="100%"))
-        self.choix_fond = w.Dropdown(options=list(FONDS), value="Plan (OpenStreetMap)", description="Fond de carte",
-                                     style={"description_width": "170px"}, layout=w.Layout(width="420px"))
-        self.choix_fond.observe(self._changer_fond, names="value")
+        self.carte = _carte(hauteur, 10)
         self._calques = []
-        self.widget = w.VBox([self.choix_fond, self.carte])
+        self.widget = self.carte
 
-    def _changer_fond(self, changement):
-        from ipyleaflet import TileLayer
-        url, attribution, zmax = FONDS[changement["new"]]
-        nouveau = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
-        self.carte.substitute(self.fond, nouveau)
-        self.fond = nouveau
+    @staticmethod
+    def _rond(rouge: bool):
+        from ipyleaflet import DivIcon
+        taille = 18 if rouge else 14
+        couleur, fond = ("#c0392b", "#c0392b") if rouge else ("#1f6fb2", "#ffffff")
+        return DivIcon(html=f"<div style='width:{taille - 4}px;height:{taille - 4}px;border-radius:50%;"
+                            f"border:2px solid {couleur};background:{fond};cursor:pointer'></div>",
+                       icon_size=[taille, taille], icon_anchor=[taille // 2, taille // 2])
 
     def dessiner(self, geojson_domaine: dict | None, choisi: str | None, recentrer: bool = True):
         """geojson_domaine : le domaine.geojson d'un maillage exporté (Lambert-93)."""
-        from ipyleaflet import CircleMarker, LayerGroup
+        from ipyleaflet import LayerGroup, Marker
         from shapely.geometry import shape
         for calque in self._calques:
             self.carte.remove(calque)
         self._calques = []
-        groupe = LayerGroup(name="Maillage et marégraphes")
+        domaine = LayerGroup(name="Maillage")
         bornes = None
         couleurs = iter(COULEURS_OUVERTES)
         for f in (geojson_domaine or {}).get("features", []):
             geom, nom = shape(f["geometry"]), f["properties"].get("nom", "")
             if nom == "domaine":
-                groupe.add(_geojson(geom.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.1}, nom))
+                domaine.add(_geojson(geom.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.1}, nom))
                 bornes = geom.bounds
             elif nom.startswith("section"):
-                groupe.add(_geojson(geom, {"color": next(couleurs, "#555"), "weight": 5}, nom))
+                domaine.add(_geojson(geom, {"color": next(couleurs, "#555"), "weight": 5}, nom))
+        points = LayerGroup(name="Marégraphes du SHOM")
         for nom, m in self.maregraphes.items():
             rouge = nom == choisi
-            point = CircleMarker(location=_latlon(*m["xy"]), radius=9 if rouge else 6, weight=2,
-                                 color="#c0392b" if rouge else "#1f6fb2",
-                                 fill_color="#c0392b" if rouge else "#ffffff", fill_opacity=1, name=nom)
+            point = Marker(location=_latlon(*m["xy"]), icon=self._rond(rouge), draggable=False,
+                           title=nom + (" (recalage)" if rouge else ""), name=nom)   # title : bulle au survol
             if self.on_choix:
                 point.on_click(lambda nom=nom, **_: self.on_choix(nom))
-            groupe.add(point)
-        self.carte.add(groupe)
-        self._calques.append(groupe)
+            points.add(point)
+        for groupe in (domaine, points):
+            self.carte.add(groupe)
+            self._calques.append(groupe)
         if recentrer and bornes is not None:
             xmin, ymin, xmax, ymax = bornes
             if choisi in self.maregraphes:          # le domaine et le marégraphe dans la vue
