@@ -108,8 +108,11 @@ def _carte(hauteur, zoom):
     """Une carte ipyleaflet avec les deux fonds (plan, photos aériennes) et le bouton des couches."""
     import ipywidgets as w
     from ipyleaflet import LayersControl, Map, TileLayer
-    fonds = [TileLayer(url=url, attribution=attribution, max_zoom=zmax, name=nom, base=True, visible=(k == 0))
-             for k, (nom, (url, attribution, zmax)) in enumerate(FONDS.items())]
+    # Tous les fonds restent « visible » : ipyleaflet rend transparente (opacité 0) une couche créée
+    # invisible, même une fois choisie dans le bouton des couches. Le dernier ajouté passe devant :
+    # on les ajoute à l'envers pour afficher le premier de FONDS (le plan) au départ.
+    fonds = [TileLayer(url=url, attribution=attribution, max_zoom=zmax, name=nom, base=True)
+             for nom, (url, attribution, zmax) in reversed(FONDS.items())]
     carte = Map(center=_latlon(419487.0, 6440170.0), zoom=zoom, basemap=fonds[0], scroll_wheel_zoom=True,
                 layout=w.Layout(height=hauteur, width="100%"))
     for fond in fonds[1:]:
@@ -270,7 +273,9 @@ class CarteMaregraphes:
         from ipyleaflet import DivIcon
         taille = 18 if rouge else 14
         couleur, fond = ("#c0392b", "#c0392b") if rouge else ("#1f6fb2", "#ffffff")
-        return DivIcon(html=f"<div style='width:{taille - 4}px;height:{taille - 4}px;border-radius:50%;"
+        # le style retire le carré blanc que Leaflet met par défaut autour des icônes HTML
+        return DivIcon(html=f"<style>.leaflet-div-icon:has(> .gn-rond){{background:none;border:none}}</style>"
+                            f"<div class='gn-rond' style='width:{taille - 4}px;height:{taille - 4}px;border-radius:50%;"
                             f"border:2px solid {couleur};background:{fond};cursor:pointer'></div>",
                        icon_size=[taille, taille], icon_anchor=[taille // 2, taille // 2])
 
