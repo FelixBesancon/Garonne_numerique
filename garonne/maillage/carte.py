@@ -255,3 +255,64 @@ class CarteZone:
                 xmin, xmax, ymin, ymax = min(x) - 500, max(x) + 500, min(y) - 500, max(y) + 500
             (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
             self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+
+
+class CarteMaregraphes:
+    """Carte du notebook 3 : domaine du maillage choisi, ses frontières ouvertes, et les marégraphes du
+    SHOM (celui qui sert au recalage en rouge). Un clic sur un marégraphe le choisit (on_choix(nom))."""
+
+    def __init__(self, maregraphes: dict, on_choix=None, hauteur="420px"):
+        import ipywidgets as w
+        from ipyleaflet import Map, TileLayer
+        self.maregraphes, self.on_choix = maregraphes, on_choix
+        url, attribution, zmax = FONDS["Plan (OpenStreetMap)"]
+        self.fond = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
+        self.carte = Map(center=_latlon(419487.0, 6440170.0), zoom=10, basemap=self.fond, scroll_wheel_zoom=True,
+                         layout=w.Layout(height=hauteur, width="100%"))
+        self.choix_fond = w.Dropdown(options=list(FONDS), value="Plan (OpenStreetMap)", description="Fond de carte",
+                                     style={"description_width": "170px"}, layout=w.Layout(width="420px"))
+        self.choix_fond.observe(self._changer_fond, names="value")
+        self._calques = []
+        self.widget = w.VBox([self.choix_fond, self.carte])
+
+    def _changer_fond(self, changement):
+        from ipyleaflet import TileLayer
+        url, attribution, zmax = FONDS[changement["new"]]
+        nouveau = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
+        self.carte.substitute(self.fond, nouveau)
+        self.fond = nouveau
+
+    def dessiner(self, geojson_domaine: dict | None, choisi: str | None, recentrer: bool = True):
+        """geojson_domaine : le domaine.geojson d'un maillage exporté (Lambert-93)."""
+        from ipyleaflet import CircleMarker, LayerGroup
+        from shapely.geometry import shape
+        for calque in self._calques:
+            self.carte.remove(calque)
+        self._calques = []
+        groupe = LayerGroup(name="Maillage et marégraphes")
+        bornes = None
+        couleurs = iter(COULEURS_OUVERTES)
+        for f in (geojson_domaine or {}).get("features", []):
+            geom, nom = shape(f["geometry"]), f["properties"].get("nom", "")
+            if nom == "domaine":
+                groupe.add(_geojson(geom.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.1}, nom))
+                bornes = geom.bounds
+            elif nom.startswith("section"):
+                groupe.add(_geojson(geom, {"color": next(couleurs, "#555"), "weight": 5}, nom))
+        for nom, m in self.maregraphes.items():
+            rouge = nom == choisi
+            point = CircleMarker(location=_latlon(*m["xy"]), radius=9 if rouge else 6, weight=2,
+                                 color="#c0392b" if rouge else "#1f6fb2",
+                                 fill_color="#c0392b" if rouge else "#ffffff", fill_opacity=1, name=nom)
+            if self.on_choix:
+                point.on_click(lambda nom=nom, **_: self.on_choix(nom))
+            groupe.add(point)
+        self.carte.add(groupe)
+        self._calques.append(groupe)
+        if recentrer and bornes is not None:
+            xmin, ymin, xmax, ymax = bornes
+            if choisi in self.maregraphes:          # le domaine et le marégraphe dans la vue
+                mx, my = self.maregraphes[choisi]["xy"]
+                xmin, xmax, ymin, ymax = min(xmin, mx), max(xmax, mx), min(ymin, my), max(ymax, my)
+            (la0, lo0), (la1, lo1) = _latlon(xmin - 1000, ymin - 1000), _latlon(xmax + 1000, ymax + 1000)
+            self.carte.fit_bounds([[la0, lo0], [la1, lo1]])

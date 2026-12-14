@@ -100,10 +100,22 @@ marégraphe (`garonne/references/maregraphes.py`). Elles sont gardées dans
 ### 2. L'heure de départ et la chauffe
 
 On choisit le **début de la période d'intérêt** et sa durée. Le calcul démarre à la **pleine mer** (au
-marégraphe, après recalage) qui précède le début moins la **chauffe** (1 h par défaut) : à l'étale, les
-courants sont faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale =
-moyenne de la surface aux sections au départ). Avec le modèle Ambès, la chauffe utile était d'environ
-30 min.
+marégraphe, après recalage) qui précède le début moins la **chauffe** : à l'étale, les courants sont
+faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale = moyenne de la
+surface aux sections au départ). La chauffe proposée dépend du maillage : **1 h** pour un tronçon de
+quelques kilomètres (avec le premier modèle local d'Ambès, la chauffe utile était d'environ 30 min),
+**6 h** pour l'estuaire complet, où la marée doit parcourir plus de 150 km.
+
+### Et pour l'estuaire complet ?
+
+Gironde XL prend de l'avance sur la marée en remontant l'estuaire (de quelques minutes vers Royan à près
+de 2 h à Ambès). Pour un tronçon, le recalage corrige cette erreur **là où le tronçon commence** : c'est
+ce qu'on impose à ses sections. Pour l'estuaire complet, il n'y a rien à recaler aux frontières : la marée
+en mer et les débits des fleuves sont ceux de Gironde XL, et l'avance qui grandit vers l'amont naît **dans
+le modèle** (frottement sur le fond, bathymétrie). Elle se corrige par le **calage du frottement**,
+zone par zone, en comparant aux marégraphes tout le long de l'estuaire (ce que fait déjà la validation,
+étape 5) ; c'est une étape à ajouter. Notre fond à jour et notre maillage plus fin peuvent déjà réduire
+l'écart : la validation le dira.
 
 ### 3. Les conditions aux sections
 

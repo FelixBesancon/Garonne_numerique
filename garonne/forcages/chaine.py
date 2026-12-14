@@ -40,7 +40,8 @@ from garonne.telemac.selafin import Selafin
 
 ETAPE = "forcages"
 PAS_BORD_MIN = 10
-CHAUFFE_H = 1.0
+CHAUFFE_H = 1.0           # tronçon de quelques km : la marée s'établit en quelques minutes
+CHAUFFE_COMPLET_H = 6.0   # estuaire complet (plus de 150 km) : il faut plusieurs heures
 DUREE_H = 48.0
 SEUIL_RMSE_M = 0.30
 VITESSE_ALERTE = 4.0
