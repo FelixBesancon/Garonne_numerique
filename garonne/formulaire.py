@@ -27,8 +27,10 @@ class ChoixFormat:
                               layout=w.Layout(width="240px"))
         self.dossier.observe(self._au_moins_un, names="value")
         self.zip.observe(self._au_moins_un, names="value")
-        self.widget = w.HBox([w.Label("Format de l'export", layout=w.Layout(width=largeur_libelle)),
-                              self.dossier, self.zip])
+        # le libellé ne rétrécit jamais ; les cases passent à la ligne si la colonne est étroite
+        self.widget = w.HBox([w.Label("Format de l'export", layout=w.Layout(width=largeur_libelle,
+                                                                             min_width=largeur_libelle)),
+                              self.dossier, self.zip], layout=w.Layout(flex_flow="row wrap"))
 
     def _au_moins_un(self, changement):
         if not self.dossier.value and not self.zip.value:
