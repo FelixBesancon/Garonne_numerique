@@ -291,7 +291,25 @@ mv ~/data/garonne/entrees/gironde_xl ~/data/garonne_numerique/entrees/gironde_xl
 Puis vérifier que `~/data/garonne/` est vide avant de le supprimer. Les exports déplacés réapparaissent
 dans les listes des notebooks.
 
-## 10. Mettre à jour le projet
+## 10. Exécuter les notebooks sans gêner git
+
+Quand on exécute un notebook, Jupyter enregistre ses sorties dans le fichier : git le voit alors
+« modifié » et `git pull` peut refuser. Le filtre **nbstripout** fait ignorer les sorties à git (elles
+restent visibles dans Jupyter). À faire une fois, dans le dossier du projet :
+
+```bash
+pip install --user nbstripout
+python3 -m nbstripout --install
+git config filter.nbstripout.clean "python3 -m nbstripout --keep-id"
+git config diff.ipynb.textconv "python3 -m nbstripout -t --keep-id"
+git status
+```
+
+Les deux lignes `git config` sont nécessaires : sans `--keep-id`, nbstripout renumérote les cellules et
+git croit tous les notebooks modifiés (et l'option `--install --keep-id` ne l'enregistre pas). Si
+`git status` liste encore des notebooks juste après, et que vous n'y avez rien changé : `git restore .`.
+
+## 10bis. Mettre à jour le projet
 
 Quand une nouvelle version est disponible sur GitHub :
 
