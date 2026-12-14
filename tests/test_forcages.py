@@ -154,10 +154,12 @@ def test_chaine_forcages(donnees, monkeypatch):
     res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs)
     assert res.recalage.maregraphe == SITE
     assert res.recalage.avance_PM == pytest.approx(90, abs=6)
-    # départ à une pleine mer réelle, avant (début - chauffe)
+    # départ à une étale réelle (pleine ou basse mer), avant (début - chauffe)
     assert res.depart <= JOUR + pd.Timedelta(hours=19)
     niv = res.niveaux_maregraphe()
-    assert abs((res.depart - niv.parent_recale.iloc[:20].idxmax()).total_seconds()) <= 600
+    debut = niv.parent_recale.iloc[:20]
+    etale = debut.idxmax() if res.type_depart == "PM" else debut.idxmin()
+    assert abs((res.depart - etale).total_seconds()) <= 600
     assert ctl.exportable(res.controles), ctl.texte(res.controles)
     c = res.conditions
     assert c.Z.shape == c.U.shape and c.Z.shape[1] == m.manifeste["couches_verticales"] and c.Z.shape[2] == sum(len(s) for s in c.sections)
@@ -200,8 +202,11 @@ def test_chauffe_sur_gironde_xl_ou_maree_recopiee(donnees, monkeypatch):
     prep = fch.preparer(m, sim, "extrema", SITE, observations=obs)
     assert prep.reel_min > sim.debut_fiable                    # le parent est en avance : on lit plus tôt
     assert prep.debut_min(2.0, "recopiee") == prep.reel_min < prep.debut_min(2.0, "modele")
+    # pleines et basses mers alternent : l'attente avant le premier départ ne dépasse pas une demi-marée
+    e = prep.departs_possibles("modele")
+    assert set(e) == {"PM", "BM"} and (e.index[0] - prep.reel_min) <= pd.Timedelta(hours=PERIODE_H / 2 + 0.2)
     debut = prep.reel_min.ceil("h")
-    with pytest.raises(ValueError, match="Pas de pleine mer lisible"):
+    with pytest.raises(ValueError, match="Pas d'étale"):
         fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep)
     res = fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep, methode_chauffe="recopiee")
     assert res.prechauffe_h > 0 and res.depart < prep.reel_min

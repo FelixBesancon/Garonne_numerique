@@ -3,7 +3,7 @@ chaine.py : d'un maillage exporté et d'une période aux forçages du modèle (�
 
     maillage (étape 2) + période + simulation du parent (Gironde XL) + marégraphe SHOM
         -> recalage : écarts parent - SHOM aux pleines et basses mers           (recalage.py)
-        -> heure de départ : la pleine mer qui précède le début, moins la chauffe
+        -> heure de départ : l'étale (pleine ou basse mer) qui précède le début, moins la chauffe
         -> conditions aux deux sections ouvertes, au pas de 10 min                (conditions.py)
         -> contrôles, puis export
 
@@ -143,6 +143,11 @@ class Resultat:
     poids_recopie: np.ndarray | None = None   # part de la marée recopiée (1 avant le raccord, fondu, puis 0)
     deformation_recopiee: rec_mod.Deformation | None = None   # la même, recopiée jusqu'à la fin du fondu
     plage: tuple | None = None                # plage lisible de Gironde XL, en heure réelle (après recalage)
+    type_depart: str = "PM"                   # départ à une pleine mer (PM) ou à une basse mer (BM)
+
+    @property
+    def etale_depart(self) -> str:
+        return "pleine mer" if self.type_depart == "PM" else "basse mer"
 
     @property
     def prechauffe_h(self) -> float:
@@ -154,7 +159,7 @@ class Resultat:
 
     @property
     def chauffe_reelle_h(self) -> float:
-        """Durée réelle de la chauffe : du départ (pleine mer) au début de la période d'intérêt."""
+        """Durée réelle de la chauffe : du départ (pleine ou basse mer) au début de la période d'intérêt."""
         return (self.debut_interet - self.depart).total_seconds() / 3600
 
     @property
@@ -201,23 +206,27 @@ class Preparation:
     recalage: rec_mod.Recalage
     reel_min: pd.Timestamp                    # premier instant réel dont l'instant du parent est lisible
     reel_max: pd.Timestamp                    # dernier
-    pleines_mers: pd.DatetimeIndex            # pleines mers réelles (au marégraphe, recalées) dans la plage
+    etales: pd.Series                         # pleines et basses mers réelles (recalées) dans la plage : heure -> PM/BM
 
-    def departs_possibles(self, methode: str, pas_min: int = PAS_BORD_MIN) -> pd.DatetimeIndex:
-        """Les départs possibles (pleines mers, au pas de la grille). Avec la marée recopiée, on ajoute les
-        pleines mers recopiées une à trois périodes de marée plus tôt."""
-        pm = self.pleines_mers[self.pleines_mers.floor(f"{pas_min}min") >= self.reel_min]
-        if methode == "recopiee" and len(pm):
-            pm = pd.DatetimeIndex([pm[0] - pd.Timedelta(hours=k * PERIODE_MAREE_H) for k in (3, 2, 1)]).append(pm)
-        return pm.floor(f"{pas_min}min").sort_values()
+    def departs_possibles(self, methode: str, pas_min: int = PAS_BORD_MIN) -> pd.Series:
+        """Les départs possibles : les étales (pleines et basses mers, au pas de la grille), heure -> « PM » ou
+        « BM ». Avec la marée recopiée, on ajoute celles du premier cycle, recopiées une à trois périodes plus tôt."""
+        e = self.etales[self.etales.index.floor(f"{pas_min}min") >= self.reel_min]
+        if methode == "recopiee" and len(e):
+            cycle = e[e.index < e.index[0] + pd.Timedelta(hours=PERIODE_MAREE_H)]
+            copies = [pd.Series(cycle.to_numpy(), index=cycle.index - pd.Timedelta(hours=k * PERIODE_MAREE_H))
+                      for k in (3, 2, 1)]
+            e = pd.concat([*copies, e])
+        e.index = e.index.floor(f"{pas_min}min")
+        return e.sort_index()
 
     def debut_min(self, chauffe_h: float, methode: str) -> pd.Timestamp:
-        """Premier début de période d'intérêt possible. Sur Gironde XL : la première pleine mer lisible plus
+        """Premier début de période d'intérêt possible. Sur Gironde XL : la première étale lisible plus
         la chauffe. Avec la marée recopiée : le premier instant lisible (la chauffe se fait avant, recopiée)."""
         if methode == "recopiee":
             return self.reel_min
-        pm = self.departs_possibles("modele")
-        return (pm[0] if len(pm) else self.reel_min) + pd.Timedelta(hours=chauffe_h)
+        e = self.departs_possibles("modele")
+        return (e.index[0] if len(e) else self.reel_min) + pd.Timedelta(hours=chauffe_h)
 
     def texte_plage(self) -> str:
         return (f"Gironde XL lisible du {self.reel_min:%d/%m %H:%M} au {self.reel_max:%d/%m %H:%M} UTC "
@@ -270,9 +279,10 @@ def preparer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     if not ok.any():
         raise ValueError(f"Aucune heure lisible dans la simulation du parent ({simulation.libelle()}).")
     reel_min, reel_max = grille[ok][0], grille[ok][-1]
-    pm = d.extrema_reels[d.extrema_reels.type == "PM"].heure_reelle
-    pm = pd.DatetimeIndex(pm[(pm >= reel_min) & (pm <= reel_max)])
-    return Preparation(m, simulation, maregraphe, z_parent, z_shom, rec, reel_min, reel_max, pm)
+    ext = d.extrema_reels
+    ext = ext[(ext.heure_reelle >= reel_min) & (ext.heure_reelle <= reel_max)]
+    etales = pd.Series(ext.type.to_numpy(), index=pd.DatetimeIndex(ext.heure_reelle))
+    return Preparation(m, simulation, maregraphe, z_parent, z_shom, rec, reel_min, reel_max, etales)
 
 
 def _deformer_par_morceaux(z_parent, rec, tau, recopie) -> rec_mod.Deformation:
@@ -325,15 +335,15 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
         raise ValueError(f"Période du {debut_interet:%d/%m %H:%M} au {fin:%d/%m %H:%M} UTC hors de ce que permet la "
                          f"simulation : {plage}")
 
-    # Départ : la pleine mer réelle (ou recopiée) qui précède (début - chauffe), au pas de la grille
+    # Départ : l'étale réelle (ou recopiée), pleine ou basse mer, qui précède (début - chauffe), au pas de la grille
     departs = p.departs_possibles(methode_chauffe, pas_min)
-    avant = departs[departs <= debut_interet - pd.Timedelta(hours=chauffe_h)]
+    avant = departs[departs.index <= debut_interet - pd.Timedelta(hours=chauffe_h)]
     if not len(avant):
         mini = p.debut_min(chauffe_h, methode_chauffe)
-        raise ValueError(f"Pas de pleine mer lisible {chauffe_h:g} h avant le début : avec la chauffe « "
+        raise ValueError(f"Pas d'étale (pleine ou basse mer) lisible {chauffe_h:g} h avant le début : avec la chauffe « "
                          f"{METHODES_CHAUFFE[methode_chauffe]} », commencer au plus tôt le {mini:%d/%m %H:%M} UTC, "
                          f"raccourcir la chauffe, ou choisir « {METHODES_CHAUFFE['recopiee']} ». {plage}")
-    depart = avant.max()
+    depart, type_depart = avant.index[-1], avant.iloc[-1]
     tau = pd.date_range(depart, fin, freq=f"{pas_min}min")
     retard = ((p.reel_min - tau).total_seconds() / 3600).to_numpy()
     recopie = np.where(retard > 0, np.ceil(retard / PERIODE_MAREE_H - 1e-9), 0).astype(int)
@@ -358,7 +368,7 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
         c = _fondre(c, construire(deform_b), poids)
     res = Resultat(m, simulation, rec, deform, c, debut_interet, fin, chauffe_h, z_parent, p.z_shom,
                    methode_chauffe=methode_chauffe, recopie=recopie, plage=(p.reel_min, p.reel_max),
-                   poids_recopie=poids, deformation_recopiee=deform_b)
+                   poids_recopie=poids, deformation_recopiee=deform_b, type_depart=type_depart)
     res.controles = controler(res)
     return res
 
@@ -385,7 +395,7 @@ def controler(res: Resultat) -> list[Controle]:
     liste = [Controle("Simulation du parent", OK, f"{res.simulation.libelle()} ; départ {res.depart:%d/%m %H:%M}, "
                       f"fin {res.fin:%d/%m %H:%M} UTC ({(res.fin - res.depart).total_seconds() / 3600:.1f} h)")]
     voyant, avis = avis_chauffe(res.maillage.zone, res.chauffe_h)
-    texte = (f"{res.chauffe_reelle_h:.1f} h du départ (pleine mer) au début ; demandée {res.chauffe_h:g} h, {avis}")
+    texte = (f"{res.chauffe_reelle_h:.1f} h du départ ({res.etale_depart}) au début ; demandée {res.chauffe_h:g} h, {avis}")
     if res.prechauffe_h > 0:
         voyant = ATTENTION
         texte += (f". Dont {res.prechauffe_h:.1f} h sur la marée recopiée (Gironde XL ne commence pas assez tôt) : "
@@ -434,7 +444,7 @@ def controler(res: Resultat) -> list[Controle]:
                               f"{np.median(fq):.2f} ({fq.min():.2f} à {fq.max():.2f})"
                               + (f" ; {bute:.0%} du temps en butée" if bute > 0.1 else "")))
     liste.append(Controle("Cote initiale", OK, f"{c.cote_initiale:.3f} m IGN69 (moyenne de la surface aux sections au départ, "
-                                                f"pleine mer : courant faible, démarrage calme)"))
+                                                f"{res.etale_depart} : courant faible, démarrage calme)"))
     return liste
 
 
@@ -508,7 +518,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
                   **{f"impose_{k}": v for k, v in c.debit_impose.items()}}).to_csv(d / "debits.csv", index_label="heure_utc")
     export.manifeste.update(
         description=f"Forçages {res.maillage.zone['nom']} à partir du {res.debut_interet:%d/%m/%Y %H:%M} UTC",
-        depart_utc=res.depart.isoformat(), debut_interet_utc=res.debut_interet.isoformat(), fin_utc=res.fin.isoformat(),
+        depart_utc=res.depart.isoformat(), etale_depart=res.type_depart, debut_interet_utc=res.debut_interet.isoformat(), fin_utc=res.fin.isoformat(),
         duree_calcul_h=(res.fin - res.depart).total_seconds() / 3600, chauffe_h=res.chauffe_h,
         methode_chauffe=res.methode_chauffe, prechauffe_h=round(res.prechauffe_h, 3),
         pas_bord_s=float(temps[1] - temps[0]) if len(temps) > 1 else None,
@@ -532,7 +542,7 @@ def _rapport(res: Resultat, export: exports.Export):
     lien = os.path.relpath(m.export.dossier / exports.RAPPORT, export.dossier)
     lignes = [("Zone", m.zone["nom"]), ("Maillage", m.export.dossier.name),
               ("Simulation du parent", res.simulation.libelle()),
-              ("Départ du calcul", f"{res.depart:%d/%m/%Y %H:%M} UTC (pleine mer au marégraphe {rec.maregraphe})"),
+              ("Départ du calcul", f"{res.depart:%d/%m/%Y %H:%M} UTC ({res.etale_depart} au marégraphe {rec.maregraphe})"),
               ("Début de la période d'intérêt", f"{res.debut_interet:%d/%m/%Y %H:%M} UTC (chauffe de {res.chauffe_h:g} h au moins)"),
               ("Chauffe", f"{res.chauffe_reelle_h:.1f} h, {METHODES_CHAUFFE[res.methode_chauffe].lower()}"
                           + (f", dont {res.prechauffe_h:.1f} h sur la marée recopiée" if res.prechauffe_h > 0 else "")),

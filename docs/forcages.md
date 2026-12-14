@@ -69,7 +69,7 @@ Gardées pour plus tard, à étudier :
  1. RECALAGE     recalage.py     écarts Gironde XL - SHOM aux pleines et basses mers, au marégraphe
                                  le plus proche de la zone
                                          ▼
- 2. DÉPART       chaine.py       la pleine mer qui précède (début - chauffe) : démarrage à l'étale ;
+ 2. DÉPART       chaine.py       l'étale (pleine ou basse mer) qui précède (début - chauffe) ;
                                  chauffe sur Gironde XL, ou complétée par la marée recopiée
                                          ▼
  3. CONDITIONS   conditions.py   cote des plans, U, V aux nœuds des sections, toutes les 10 min
@@ -100,10 +100,11 @@ marégraphe (`garonne/references/maregraphes.py`). Elles sont gardées dans
 
 ### 2. L'heure de départ et la chauffe
 
-On choisit le **début de la période d'intérêt** et sa durée. Le calcul démarre à la **pleine mer** (au
-marégraphe, après recalage) qui précède le début moins la **chauffe** : à l'étale, les courants sont
-faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale = moyenne de la
-surface aux sections au départ). La chauffe proposée dépend du maillage : **1 h** pour un tronçon de
+On choisit le **début de la période d'intérêt** et sa durée. Le calcul démarre à l'**étale** (pleine mer
+ou basse mer au marégraphe, après recalage) qui précède le début moins la **chauffe** : à l'étale, les
+courants sont faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale =
+moyenne de la surface aux sections au départ). Accepter les basses mers comme les pleines mers limite
+l'attente avant le départ à environ 6 h (au lieu de 12 h 25 avec les seules pleines mers). La chauffe proposée dépend du maillage : **1 h** pour un tronçon de
 quelques kilomètres (avec le premier modèle local d'Ambès, la chauffe utile était d'environ 30 min),
 **6 h** pour l'estuaire complet, où la marée doit parcourir plus de 150 km. Le formulaire donne un avis :
 conseillé de 0,5 à 3 h pour un tronçon, de 6 à 12 h pour l'estuaire complet (au-delà, pas de gain).
@@ -116,7 +117,7 @@ en heure réelle** commence donc un peu après 05 h 00 ; le formulaire la calcul
 ne propose que les débuts et les durées qu'elle permet. Deux méthodes de chauffe :
 
 - **Sur Gironde XL** (`methode_chauffe="modele"`) : toute la chauffe est lue dans Gironde XL. Le début de
-  la période est alors au plus tôt la première pleine mer lisible plus la chauffe.
+  la période est alors au plus tôt la première étale lisible plus la chauffe.
 - **Marée recopiée** (`methode_chauffe="recopiee"`) : ce qui manque avant la plage lisible est pris sur la
   marée **12 h 25 plus tard** (une période de l'onde M2 : la marée revient presque identique). Deux marées
   successives ne sont pas égales (inégalité diurne, vives-eaux et mortes-eaux : jusqu'à 0,5 m d'écart au

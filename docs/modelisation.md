@@ -29,7 +29,7 @@ manifestes :
 
 | Mot-clé | D'où vient la valeur |
 |---|---|
-| `ORIGINAL DATE OF TIME`, `ORIGINAL HOUR OF TIME` | départ des forçages (pleine mer avant la période d'intérêt) |
+| `ORIGINAL DATE OF TIME`, `ORIGINAL HOUR OF TIME` | départ des forçages (étale avant la période d'intérêt) |
 | `TIME STEP` | proposé par le maillage (modifiable) |
 | `NUMBER OF TIME STEPS` | durée simulée / pas de temps |
 | `GRAPHIC PRINTOUT PERIOD` | une sortie toutes les 10 min |
