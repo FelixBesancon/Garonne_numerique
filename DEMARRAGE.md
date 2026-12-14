@@ -237,7 +237,7 @@ Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit commen
 quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
 s'arrête dès la préparation avec un message qui dit quoi faire.
 
-**Pour une étude au poste avec Tension d'amarres** : essai court (9 h, environ 20 min) et validation pour
+**Pour une étude au poste avec Tension d'amarres** : essai court (la chauffe puis une demi-marée, environ 20 min à Ambès) et validation pour
 vérifier le modèle ; si le verdict est favorable, calcul complet de la période (étape 4), validation, puis
 **« Envoyer vers Tension d'amarres »** (étape 5). Les fichiers vont dans `~/data/echanges/simulations/`,
 où Tension d'amarres les lit. Détail : [docs/echanges.md](docs/echanges.md).

@@ -377,10 +377,14 @@ def chauffe_conseillee(zone: dict) -> tuple[float, float]:
     return CHAUFFE_CONSEILLEE_H["complet" if zone.get("type") == "complet" else "troncon"]
 
 
+def _h(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
 def avis_chauffe(zone: dict, chauffe_h: float) -> tuple[str, str]:
     """(voyant, texte) sur la durée de chauffe choisie, selon le type de zone."""
     lo, hi = chauffe_conseillee(zone)
-    h = lambda x: f"{x:g}".replace(".", ",")
+    h = _h
     quoi = "l'estuaire complet" if zone.get("type") == "complet" else "un tronçon"
     if chauffe_h < lo:
         return ATTENTION, f"courte pour {quoi} (conseillé : {h(lo)} à {h(hi)} h) : début de période encore agité"
@@ -394,13 +398,16 @@ def controler(res: Resultat) -> list[Controle]:
     c, rec = res.conditions, res.recalage
     liste = [Controle("Simulation du parent", OK, f"{res.simulation.libelle()} ; départ {res.depart:%d/%m %H:%M}, "
                       f"fin {res.fin:%d/%m %H:%M} UTC ({(res.fin - res.depart).total_seconds() / 3600:.1f} h)")]
+    # Orange seulement si la durée demandée sort du conseil (avec la façon de régler) ; la marée recopiée est une
+    # information : elle ne touche que la chauffe, jamais la période étudiée.
     voyant, avis = avis_chauffe(res.maillage.zone, res.chauffe_h)
     texte = (f"{res.chauffe_reelle_h:.1f} h du départ ({res.etale_depart}) au début ; demandée {res.chauffe_h:g} h, {avis}")
+    if voyant != OK:
+        lo, hi = chauffe_conseillee(res.maillage.zone)
+        texte += f". Pour lever l'alerte : régler la durée de chauffe entre {_h(lo)} et {_h(hi)} h"
     if res.prechauffe_h > 0:
-        voyant = ATTENTION
-        texte += (f". Dont {res.prechauffe_h:.1f} h sur la marée recopiée (Gironde XL ne commence pas assez tôt) : "
-                  f"marée lue 12 h 25 plus tard, raccord le {res.depart + pd.Timedelta(hours=res.prechauffe_h):%d/%m %H:%M}, "
-                  f"fondu sur {FONDU_H:g} h")
+        texte += (f". Dont {res.prechauffe_h:.1f} h sur la marée recopiée, sans effet sur la période étudiée "
+                  f"(raccord le {res.depart + pd.Timedelta(hours=res.prechauffe_h):%d/%m %H:%M}, fondu sur {FONDU_H:g} h)")
     liste.append(Controle("Chauffe", voyant, texte))
     complet = res.maillage.complet
     if complet and rec.mode != "aucun":
@@ -414,17 +421,24 @@ def controler(res: Resultat) -> list[Controle]:
                               "aucun : Gironde XL est en avance sur la marée et son marnage est trop grand en amont "
                               "de Pauillac"))
     else:
+        mi = (f" ; à mi-marée : montée {rec.avance_montee:.0f} min, descente {rec.avance_descente:.0f} min"
+              if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None else "")
         liste.append(Controle("Recalage SHOM", OK if len(rec.paires) else ATTENTION,
                               f"{rec_mod.MODES[rec.mode]} ; {rec.source} ; avance PM {rec.avance_PM:.0f} min, "
-                              f"BM {rec.avance_BM:.0f} min ; écart de niveau PM {rec.dz_PM:+.2f} m, BM {rec.dz_BM:+.2f} m"))
+                              f"BM {rec.avance_BM:.0f} min{mi} ; écart de niveau PM {rec.dz_PM:+.2f} m, "
+                              f"BM {rec.dz_BM:+.2f} m"))
     n = res.niveaux_maregraphe()
-    if "shom" in n and n["shom"].notna().sum() > 30:
-        ok = n["shom"].notna()
+    ok = n["shom"].notna() & (n.index >= res.debut_interet) if "shom" in n else None
+    if ok is not None and ok.sum() > 30:                 # sur la période étudiée seulement (chauffe écartée)
         rmse = float(np.sqrt(((n.parent_recale - n.shom)[ok] ** 2).mean()))
         brut = float(np.sqrt(((n.parent_brut - n.shom)[ok] ** 2).mean()))
-        liste.append(Controle("Écart au SHOM sur la période", ATTENTION if rmse > SEUIL_RMSE_M else OK,
-                              f"écart quadratique au marégraphe {rec.maregraphe} : {rmse:.2f} m recalé, {brut:.2f} m brut "
-                              f"({ok.sum()} instants)"))
+        texte = (f"écart quadratique au marégraphe {rec.maregraphe} : {rmse:.2f} m recalé, {brut:.2f} m brut "
+                 f"({ok.sum()} instants, chauffe écartée ; seuil {SEUIL_RMSE_M:.2f} m)")
+        if rmse > SEUIL_RMSE_M:
+            texte += (". Voir la courbe des écarts sous les niveaux ; " + (
+                "essayer le recalage « Pleines et basses mers séparées »" if rec.mode != "extrema" else
+                "vérifier que le marégraphe est proche de la zone et dans le même bras du fleuve"))
+        liste.append(Controle("Écart au SHOM sur la période", ATTENTION if rmse > SEUIL_RMSE_M else OK, texte))
     else:
         liste.append(Controle("Écart au SHOM sur la période", OK, "pas d'observation SHOM sur la période (prévision) : "
                                                                   "vérification à faire après coup dans 5_validation"))
@@ -457,20 +471,38 @@ def _png(fig) -> str:
 
 
 def figure_niveaux(res: Resultat):
+    """Niveaux au marégraphe (brut, recalé, SHOM) et, dessous, l'écart recalé - SHOM sur la période étudiée."""
     n = res.niveaux_maregraphe()
-    fig, ax = plt.subplots(figsize=(12, 4.5))
+    avec_shom = "shom" in n and n["shom"].notna().any()
+    if avec_shom:
+        fig, (ax, ax2) = plt.subplots(2, 1, figsize=(12, 6.5), sharex=True, gridspec_kw={"height_ratios": [2.2, 1]})
+    else:
+        fig, ax = plt.subplots(figsize=(12, 4.5))
     ax.plot(n.index, n.parent_brut, color="#999", lw=1, label="Gironde XL brut")
     ax.plot(n.index, n.parent_recale, color="#1f6fb2", lw=2, label="Gironde XL recalé (imposé)")
-    if "shom" in n:
+    if avec_shom:
         ax.plot(n.index, n.shom, color="k", lw=1, ls="--", label="SHOM observé")
-    ax.axvspan(res.depart, res.debut_interet, color="#f6d7a7", alpha=.5, label="chauffe")
-    if res.prechauffe_h > 0:
-        ax.axvspan(res.depart, res.depart + pd.Timedelta(hours=res.prechauffe_h), facecolor="none", hatch="//",
-                   edgecolor="#b07020", lw=0, label="dont marée recopiée")
+    for a in ([ax, ax2] if avec_shom else [ax]):
+        a.axvspan(res.depart, res.debut_interet, color="#f6d7a7", alpha=.5, label="chauffe" if a is ax else None)
+        if res.prechauffe_h > 0:
+            a.axvspan(res.depart, res.depart + pd.Timedelta(hours=res.prechauffe_h), facecolor="none", hatch="//",
+                      edgecolor="#b07020", lw=0, label="dont marée recopiée" if a is ax else None)
+        a.grid(alpha=.3)
     ax.set_ylabel("niveau (m IGN69)")
     ax.set_title(f"Niveaux au marégraphe {res.recalage.maregraphe}")
     ax.legend(fontsize=8, loc="upper right")
-    ax.grid(alpha=.3)
+    if avec_shom:
+        periode = n.index >= res.debut_interet
+        e = (n.parent_recale - n.shom).where(periode)
+        ax2.plot(n.index, e, color="#c0392b", lw=1.6, label="recalé - SHOM")
+        ax2.axhline(0, color="#555", lw=.8)
+        for signe in (-1, 1):
+            ax2.axhline(signe * SEUIL_RMSE_M, color="#c0392b", lw=.6, ls=":")
+        bas, haut = np.nanmin(e), np.nanmax(e)
+        ax2.set_ylim(min(bas, -SEUIL_RMSE_M) - 0.2, max(haut, SEUIL_RMSE_M) + 0.2)
+        ax2.set_ylabel("écart (m)")
+        ax2.set_title(f"Écart au SHOM sur la période étudiée (pointillés : ± {SEUIL_RMSE_M:.2f} m)", fontsize=10)
+        ax2.legend(fontsize=8, loc="upper right")
     fig.autofmt_xdate()
     fig.tight_layout()
     return fig

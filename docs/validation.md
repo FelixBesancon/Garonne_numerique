@@ -15,7 +15,7 @@ accompagnée de son `manifeste.json`.
   au même point, sans recalage. Elle montre ce que le recalage et le maillage fin apportent.
 
 La comparaison porte sur la **période d'intérêt** des forçages : la chauffe du début est écartée. Pour un
-essai court (9 h), elle s'arrête à la fin du calcul.
+essai court, elle s'arrête à la fin du calcul.
 
 ## Indicateurs
 
@@ -23,7 +23,7 @@ essai court (9 h), elle s'arrête à la fin du calcul.
 |---|---|
 | Biais | moyenne de essai - SHOM (positif : l'essai est trop haut) |
 | RMSE | racine de la moyenne des carrés de essai - SHOM |
-| Corrélation | entre les deux séries, aux sorties de l'essai (toutes les 10 min) |
+| Corrélation | entre les deux séries, aux sorties de l'essai (toutes les 10 min par défaut) |
 | Écart de cote | à chaque pleine et basse mer, cote de l'essai - cote observée |
 | Écart d'heure | à chaque pleine et basse mer, heure SHOM - heure de l'essai (positif : l'essai est en avance) |
 
