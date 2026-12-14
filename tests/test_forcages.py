@@ -183,8 +183,47 @@ def test_periode_hors_simulation(donnees, monkeypatch):
     d.mkdir(parents=True, exist_ok=True)
     _ecrire_parent(d)
     sim = parent.inventaire()[0]
-    with pytest.raises(ValueError, match="ne couvre pas la période"):
+    with pytest.raises(ValueError, match="hors de ce que permet la simulation"):
         fch.calculer(m, sim, JOUR + pd.Timedelta(hours=40), duree_h=48, mode="aucun", observations=lambda *a: pd.Series(dtype=float))
+
+
+def test_chauffe_sur_gironde_xl_ou_maree_recopiee(donnees, monkeypatch):
+    """Début tôt dans la simulation : sur Gironde XL, refus clair (et la plage le prévoit) ; avec la marée
+    recopiée, la chauffe manquante est prise 12 h 25 plus tard, sans saut au raccord."""
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+    obs = lambda site, debut, fin: shom_ign69(pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")) \
+        + maregraphes.MAREGRAPHES[site]["dzhref"]
+    prep = fch.preparer(m, sim, "extrema", SITE, observations=obs)
+    assert prep.reel_min > sim.debut_fiable                    # le parent est en avance : on lit plus tôt
+    assert prep.debut_min(2.0, "recopiee") == prep.reel_min < prep.debut_min(2.0, "modele")
+    debut = prep.reel_min.ceil("h")
+    with pytest.raises(ValueError, match="Pas de pleine mer lisible"):
+        fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep)
+    res = fch.calculer(m, sim, debut, duree_h=24, chauffe_h=2.0, preparation=prep, methode_chauffe="recopiee")
+    assert res.prechauffe_h > 0 and res.depart < prep.reel_min
+    assert res.deformation.t_parent.min() >= sim.debut_fiable
+    chauffe = next(c for c in res.controles if c.nom == "Chauffe")
+    assert chauffe.statut == ctl.ATTENTION and "recopiée" in chauffe.detail
+    surface = res.conditions.Z[:, -1, :].mean(1)
+    pas_normal = np.abs(np.diff(surface)).max()
+    assert pas_normal < 0.5                                     # pas de saut au raccord (fondu)
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    fch.exporter(res)
+    man = exports.ouvrir(res.dossier).manifeste
+    assert man["methode_chauffe"] == "recopiee" and man["prechauffe_h"] > 0
+    # même période, commencée assez tard : la chauffe tient dans Gironde XL
+    res2 = fch.calculer(m, sim, prep.debut_min(2.0, "modele").ceil("h"), duree_h=12, chauffe_h=2.0, preparation=prep)
+    assert res2.prechauffe_h == 0
+
+
+def test_avis_chauffe():
+    assert fch.avis_chauffe({"type": "troncon"}, 1.0)[0] == ctl.OK
+    assert fch.avis_chauffe({"type": "troncon"}, 8.0)[0] == ctl.ATTENTION
+    assert fch.avis_chauffe({"type": "complet"}, 1.0)[0] == ctl.ATTENTION
 
 
 def test_sans_shom_il_faut_saisir(donnees, monkeypatch):

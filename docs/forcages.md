@@ -69,7 +69,8 @@ Gardées pour plus tard, à étudier :
  1. RECALAGE     recalage.py     écarts Gironde XL - SHOM aux pleines et basses mers, au marégraphe
                                  le plus proche de la zone
                                          ▼
- 2. DÉPART       chaine.py       la pleine mer qui précède (début - chauffe) : démarrage à l'étale
+ 2. DÉPART       chaine.py       la pleine mer qui précède (début - chauffe) : démarrage à l'étale ;
+                                 chauffe sur Gironde XL, ou complétée par la marée recopiée
                                          ▼
  3. CONDITIONS   conditions.py   cote des plans, U, V aux nœuds des sections, toutes les 10 min
                                          ▼
@@ -104,7 +105,29 @@ marégraphe, après recalage) qui précède le début moins la **chauffe** : à 
 faibles et le modèle démarre calmement depuis un plan d'eau horizontal (cote initiale = moyenne de la
 surface aux sections au départ). La chauffe proposée dépend du maillage : **1 h** pour un tronçon de
 quelques kilomètres (avec le premier modèle local d'Ambès, la chauffe utile était d'environ 30 min),
-**6 h** pour l'estuaire complet, où la marée doit parcourir plus de 150 km.
+**6 h** pour l'estuaire complet, où la marée doit parcourir plus de 150 km. Le formulaire donne un avis :
+conseillé de 0,5 à 3 h pour un tronçon, de 6 à 12 h pour l'estuaire complet (au-delà, pas de gain).
+
+**La chauffe ne prend rien sur la période étudiée, mais elle a besoin de conditions elle aussi.** Or la
+partie lisible de Gironde XL ne commence pas au début du fichier : ses 5 premières heures sont écartées
+(état de départ figé), et le recalage décale sa marée. À Ambès, Gironde XL est en avance d'environ
+1 h 45 : pour imposer la marée réelle de 06 h 00, il faut lire Gironde XL vers 04 h 15. La **plage lisible
+en heure réelle** commence donc un peu après 05 h 00 ; le formulaire la calcule (`chaine.preparer`) et
+ne propose que les débuts et les durées qu'elle permet. Deux méthodes de chauffe :
+
+- **Sur Gironde XL** (`methode_chauffe="modele"`) : toute la chauffe est lue dans Gironde XL. Le début de
+  la période est alors au plus tôt la première pleine mer lisible plus la chauffe.
+- **Marée recopiée** (`methode_chauffe="recopiee"`) : ce qui manque avant la plage lisible est pris sur la
+  marée **12 h 25 plus tard** (une période de l'onde M2 : la marée revient presque identique). Deux marées
+  successives ne sont pas égales (inégalité diurne, vives-eaux et mortes-eaux : jusqu'à 0,5 m d'écart au
+  raccord à Ambès) ; un **fondu d'une heure** passe donc progressivement de la marée recopiée à la vraie,
+  pour la cote comme pour les vitesses. On peut commencer la période dès la première heure lisible. Le
+  contrôle « Chauffe » passe à l'orange et donne la durée recopiée ; le manifeste garde
+  `methode_chauffe` et `prechauffe_h`.
+
+Pourquoi ne pas prendre le SHOM pour la chauffe ? Il ne donne que le niveau, en un point. Les forçages
+demandent la cote et les courants sur toute la hauteur, à chaque section : il faudrait inventer le reste,
+et le raccord avec Gironde XL ferait un saut. La marée recopiée garde toutes les grandeurs cohérentes.
 
 ### Et pour l'estuaire complet ?
 
