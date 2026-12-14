@@ -7,7 +7,9 @@ le domaine sera coupé), puis, après « Afficher le domaine », le domaine et s
 Deux façons de définir une zone (14/12/2026) :
 - **faire glisser les repères** 🔴 Amont et 🔵 Aval aux deux bouts du tronçon étudié ;
 - **tracer un rectangle** (outil carré, à gauche de la carte) autour du tronçon : les repères se placent
-  aux deux bouts de la partie en eau du rectangle, l'aval du côté de l'embouchure.
+  aux deux bouts de la partie en eau du rectangle.
+Le repère Aval est **toujours le plus près de la mer, en suivant le fleuve** : si on pose l'Amont plus en
+aval que l'Aval, les deux repères s'échangent (distance_a_la_mer, méandres et bras compris).
 La zone d'intérêt va d'un repère à l'autre ; la marge (formulaire) place les sections au-delà. Le reste
 du temps, un clic ou un glisser sur la carte sert seulement à naviguer.
 
@@ -58,7 +60,7 @@ def zone_entre(amont_xy, aval_xy) -> dict:
                 cap_aval_deg=round(cap_depuis(a, b), 1), s_min=round(-longueur / 2), s_max=round(longueur / 2))
 
 
-def reperes_du_rectangle(eau, rectangle) -> tuple[tuple, tuple]:
+def reperes_du_rectangle(eau, rectangle, distance_mer=None) -> tuple[tuple, tuple]:
     """Les deux bouts (amont, aval) de la partie en eau d'un rectangle (Lambert-93), l'aval du côté de
     l'embouchure. Axe : l'axe principal (le plus long) de la surface en eau du rectangle."""
     piece = eau.intersection(rectangle)
@@ -76,13 +78,22 @@ def reperes_du_rectangle(eau, rectangle) -> tuple[tuple, tuple]:
     else:
         u = np.array([1.0, 0.0])
     u = u / np.hypot(*u)
-    if u @ (np.asarray(EMBOUCHURE) - centre) < 0:      # u pointe vers l'aval
-        u = -u
     points = np.vstack([np.asarray(g.exterior.coords) for g in getattr(piece, "geoms", [piece])])
     t = (points - centre) @ u
     milieu = centre + u * (t.max() + t.min()) / 2
     demi = max((t.max() - t.min()) / 2, LONGUEUR_MIN_M / 2)
-    return tuple(milieu - u * demi), tuple(milieu + u * demi)
+    a, b = tuple(milieu - u * demi), tuple(milieu + u * demi)
+    return ordonner(a, b, distance_mer)
+
+
+def ordonner(p, q, distance_mer=None) -> tuple[tuple, tuple]:
+    """(amont, aval) : l'aval est le plus près de la mer en suivant le fleuve (distance_mer(x, y)), sinon
+    le plus près de l'embouchure à vol d'oiseau."""
+    if distance_mer is not None:
+        dp, dq = (float(np.ravel(distance_mer(*pt))[0]) for pt in (p, q))
+    else:
+        dp, dq = (float(np.hypot(pt[0] - EMBOUCHURE[0], pt[1] - EMBOUCHURE[1])) for pt in (p, q))
+    return (p, q) if dp >= dq else (q, p)
 
 
 def _geojson(geom, style, nom):
@@ -100,10 +111,10 @@ class CarteZone:
     """La carte, ses repères et ses calques. on_zone(dict) est appelé quand l'utilisateur déplace un
     repère ou trace un rectangle (clés de zone_entre)."""
 
-    def __init__(self, eau, on_zone=None, hauteur="520px"):
+    def __init__(self, eau, on_zone=None, hauteur="520px", distance_mer=None):
         import ipywidgets as w
         from ipyleaflet import AwesomeIcon, DrawControl, Map, Marker, TileLayer
-        self.eau, self.on_zone = eau, on_zone
+        self.eau, self.on_zone, self.distance_mer = eau, on_zone, distance_mer
         url, attribution, zmax = FONDS["Plan (OpenStreetMap)"]
         self.fond = TileLayer(url=url, attribution=attribution, max_zoom=zmax, name="fond")
         self.carte = Map(center=_latlon(419487.0, 6440170.0), zoom=12, basemap=self.fond, scroll_wheel_zoom=True,
@@ -156,7 +167,14 @@ class CarteZone:
         if np.hypot(*np.subtract(self._xy(self.aval), self._xy(self.amont))) < LONGUEUR_MIN_M:
             self.message.value = "<i>Repères trop proches : les écarter d'au moins 100 m.</i>"
             return
-        self.message.value = ""
+        a, b = self._xy(self.amont), self._xy(self.aval)
+        amont, aval = ordonner(a, b, self.distance_mer)
+        if amont != a:                                  # l'Amont était plus en aval : on échange
+            self._placer_reperes(amont, aval)
+            self.message.value = ("<i>Repères échangés : l'Aval est toujours le plus près de la mer, "
+                                  "en suivant le fleuve.</i>")
+        else:
+            self.message.value = ""
         self._signaler()
 
     def _placer_reperes(self, amont_xy, aval_xy):
@@ -181,7 +199,7 @@ class CarteZone:
         x, y = VERS_L93.transform(coords[:, 0], coords[:, 1])
         self.dessin.clear()
         try:
-            amont, aval = reperes_du_rectangle(self.eau, box(min(x), min(y), max(x), max(y)))
+            amont, aval = reperes_du_rectangle(self.eau, box(min(x), min(y), max(x), max(y)), self.distance_mer)
         except ValueError as erreur:
             self.message.value = f"<i>{erreur}</i>"
             return

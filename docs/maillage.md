@@ -60,7 +60,10 @@ validation compare l'essai à tous les marégraphes du domaine.
 (orange) et sections ouvertes (pointillés), puis le domaine et ses frontières ouvertes. Pour définir une
 zone, faire glisser les repères **Amont** (rouge) et **Aval** (bleu) aux deux bouts du tronçon étudié, ou
 tracer un **rectangle** autour (outil carré) : les repères se placent aux deux bouts de la partie en eau
-du rectangle (selon son axe principal), l'aval du côté de l'embouchure. La zone d'intérêt va d'un repère à
+du rectangle (selon son axe principal). Le repère **Aval est toujours le plus près de la mer, en suivant
+le fleuve** : posés à l'envers, les repères s'échangent. La distance à la mer est mesurée le long du
+maillage de Gironde XL depuis sa frontière en mer (méandre de Bordeaux et bras de la Dordogne compris) ;
+sans `girgc93.cli`, à vol d'oiseau depuis l'embouchure. La zone d'intérêt va d'un repère à
 l'autre, la **marge** place les sections au-delà ; centre, cap, s min et s max se remplissent et restent
 modifiables. Le reste du temps, la carte sert seulement à naviguer. Fond de carte au choix : plan
 OpenStreetMap, photos aériennes IGN, satellite (Esri), plan IGN.
