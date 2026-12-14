@@ -236,7 +236,7 @@ class Preparation:
 
 def preparer(maillage_export: exports.Export, simulation: parent_mod.Simulation, mode: str = "extrema",
              maregraphe: str | None = None, ecarts_saisis: dict | None = None,
-             observations=observations_shom) -> Preparation:
+             observations=observations_shom, corriger_forme: bool = True) -> Preparation:
     """Lit le parent au marégraphe, estime le recalage et calcule la plage lisible. Rien n'est écrit (sauf le
     cache SHOM). Sert au formulaire pour borner la période avant tout calcul."""
     m = lire_maillage(maillage_export)
@@ -269,7 +269,7 @@ def preparer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
         if z_shom is None:
             raise ValueError(f"Pas d'observation SHOM à {maregraphe} pendant la simulation du parent : saisir les "
                              "écarts à la main (case « Saisir les écarts »), ou choisir un autre marégraphe.")
-        rec = rec_mod.estimer(z_parent, z_shom, mode, maregraphe, simulation.debut_fiable)
+        rec = rec_mod.estimer(z_parent, z_shom, mode, maregraphe, simulation.debut_fiable, forme=corriger_forme)
 
     # Plage lisible en heure réelle : les instants réels dont l'instant du parent tombe dans ses heures fiables
     marge = pd.Timedelta(hours=6)
@@ -318,7 +318,8 @@ def _fondre(c: cond_mod.Conditions, c_b: cond_mod.Conditions, poids: np.ndarray)
 def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation, debut_interet, duree_h: float = DUREE_H,
              chauffe_h: float = CHAUFFE_H, mode: str = "extrema", maregraphe: str | None = None,
              ecarts_saisis: dict | None = None, observations=observations_shom, pas_min: int = PAS_BORD_MIN,
-             methode_chauffe: str = "modele", preparation: Preparation | None = None) -> Resultat:
+             methode_chauffe: str = "modele", preparation: Preparation | None = None,
+             corriger_forme: bool = True) -> Resultat:
     """Recalage, départ, conditions aux sections. Rien n'est écrit (sauf le cache SHOM).
 
     methode_chauffe : « modele » (chauffe sur les heures lisibles de Gironde XL) ou « recopiee » (ce qui manque
@@ -326,7 +327,8 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     pour ne pas relire le parent ni le SHOM."""
     if methode_chauffe not in METHODES_CHAUFFE:
         raise ValueError(f"Méthode de chauffe inconnue : {methode_chauffe} ({', '.join(METHODES_CHAUFFE)})")
-    p = preparation or preparer(maillage_export, simulation, mode, maregraphe, ecarts_saisis, observations)
+    p = preparation or preparer(maillage_export, simulation, mode, maregraphe, ecarts_saisis, observations,
+                                corriger_forme)
     m, rec, z_parent = p.maillage, p.recalage, p.z_parent
     debut_interet = pd.Timestamp(debut_interet)
     debut_interet = debut_interet.tz_localize("UTC") if debut_interet.tzinfo is None else debut_interet.tz_convert("UTC")
@@ -428,6 +430,9 @@ def controler(res: Resultat) -> list[Controle]:
     else:
         mi = (f" ; à mi-marée : montée {rec.avance_montee:.0f} min, descente {rec.avance_descente:.0f} min"
               if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None else "")
+        if rec.forme_montee is not None and rec.forme_descente is not None:
+            pointe = max(np.abs(rec.forme_montee).max(), np.abs(rec.forme_descente).max())
+            mi += f" ; correction de forme de la cote (jusqu'à {pointe:.0%} du marnage)"
         liste.append(Controle("Recalage SHOM", OK if len(rec.paires) else ATTENTION,
                               f"{rec_mod.MODES[rec.mode]} ; {rec.source} ; avance PM {rec.avance_PM:.0f} min, "
                               f"BM {rec.avance_BM:.0f} min{mi} ; écart de niveau PM {rec.dz_PM:+.2f} m, "

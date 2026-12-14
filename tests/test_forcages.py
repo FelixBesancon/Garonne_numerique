@@ -286,6 +286,35 @@ def fch_deformation_max():
     return recalage.DEFORMATION_MAX + 0.05
 
 
+def test_correction_de_forme(donnees, monkeypatch):
+    """SHOM asymétrique (descente longue, remontée brusque : onde M4), Gironde XL symétrique : la correction de
+    forme rapproche fortement la cote imposée du SHOM, sans toucher au temps (débits et vitesses inchangés)."""
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+
+    def obs(site, debut, fin):
+        idx = pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")
+        th = (idx - JOUR).total_seconds().to_numpy() / 3600
+        phase = 2 * np.pi * (th - 115 / 60 - 2.0) / PERIODE_H
+        return pd.Series(shom_ign69(idx).to_numpy() + 0.45 * np.cos(2 * phase + 1.2), index=idx) \
+            + maregraphes.MAREGRAPHES[site]["dzhref"]
+
+    rmse, vitesses = {}, {}
+    for forme in (False, True):
+        res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs,
+                           corriger_forme=forme)
+        n = res.niveaux_maregraphe()
+        ok = n.shom.notna() & (n.index >= res.debut_interet)
+        rmse[forme] = float(np.sqrt(((n.parent_recale - n.shom)[ok] ** 2).mean()))
+        vitesses[forme] = res.conditions.vitesse_max
+    assert rmse[True] < 0.3 * rmse[False], rmse
+    assert vitesses[True] == pytest.approx(vitesses[False], rel=0.01)       # la hauteur d'eau change à peine
+    assert "correction de forme" in next(c.detail for c in res.controles if c.nom == "Recalage SHOM")
+
+
 def test_avis_chauffe():
     assert fch.avis_chauffe({"type": "troncon"}, 1.0)[0] == ctl.OK
     assert fch.avis_chauffe({"type": "troncon"}, 8.0)[0] == ctl.ATTENTION

@@ -15,7 +15,7 @@ lui-même : il écrit le dossier du modèle et, pour un essai, lance le calcul s
 
 L'essai court simule **toute la chauffe, puis une demi-marée de la période étudiée** (6 h 30, d'une étale à
 la suivante) : c'est là qu'un modèle mal réglé décroche (bancs découvrants, courants forts de la montée ou de
-la descente). Sa durée dépend donc des forçages, de 9 à 14 h environ (`duree_essai_court`). Il était fixé à
+la descente). Sa durée proposée dépend donc des forçages, de 9 à 14 h environ (`duree_essai_court`) ; elle se règle avec un curseur, de la chauffe + 3 h à la moitié du calcul complet. Il était fixé à
 9 h auparavant ; avec une chauffe plus longue (départ à l'étale, marée recopiée), 9 h ne couvraient plus
 qu'une ou deux heures de la période. À Ambès, 9 h simulées prennent environ 20 min sur 4 cœurs.
 
