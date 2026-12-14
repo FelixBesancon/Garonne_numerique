@@ -52,6 +52,11 @@ l'étape 4.
 | Observations SHOM | (attention s'il en manque à un marégraphe) |
 | Gironde XL brut | (attention si la simulation du parent n'est plus dans les entrées) |
 
+## Envoyer vers Tension d'amarres
+
+Après l'export, le bouton « Envoyer vers Tension d'amarres » copie les résultats de l'essai et leur fiche
+(verdict compris) dans `~/data/echanges/simulations/`. Détail et flow conseillé : [echanges.md](echanges.md).
+
 ## Limites
 
 - Les niveaux seulement : les courants ne sont pas validés (pas d'observation courante dans la chaîne).
