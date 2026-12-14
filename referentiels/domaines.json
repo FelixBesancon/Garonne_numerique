@@ -1,5 +1,5 @@
 {
-  "_description": "Bibliothèque de zones pour le notebook 2_maillage (version 1, 10/12/2026). Une zone = un repère le long du fleuve (centre en Lambert-93, cap de l'axe vers l'aval, compté depuis le nord Lambert) et une zone d'intérêt [s_min ; s_max] le long de cet axe, en mètres depuis le centre (s positif vers l'aval). Les sections ouvertes du maillage sont placées à s_min - marge (amont) et s_max + marge (aval), en travers du fleuve.",
+  "_description": "Bibliothèque de zones pour le notebook 2_maillage (version 1, 10/12/2026). Une zone = un repère le long du fleuve (centre en Lambert-93, cap de l'axe vers l'aval, compté depuis le nord Lambert) et une zone d'intérêt [s_min ; s_max] le long de cet axe, en mètres depuis le centre (s positif vers l'aval). Les sections ouvertes du maillage sont placées à s_min - marge (amont) et s_max + marge (aval), en travers du fleuve. Une zone de type « complet » prend tout le domaine de Gironde XL et ses frontières ouvertes (le centre et le cap ne servent qu'au repère).",
   "zones": [
     {
       "id": "ambes_501_512",
@@ -11,6 +11,18 @@
       "s_max": 435.0,
       "marge_m": 500.0,
       "source": "modèle Ambès v3.1 (décembre 2026) : centre au droit du poste 511 (45,00382 N ; 0,56129 W), sections à s = -1 426 m et s = 935 m"
+    },
+    {
+      "id": "estuaire_complet",
+      "nom": "Estuaire complet (domaine de Gironde XL)",
+      "centre_x": 419486.83,
+      "centre_y": 6440170.04,
+      "cap_aval_deg": 313.0,
+      "s_min": 0.0,
+      "s_max": 0.0,
+      "marge_m": 0.0,
+      "type": "complet",
+      "source": "tout le domaine de Gironde XL 3D, avec ses frontières ouvertes (mer, Garonne, Dordogne) lues dans girgc93.cli ; loin des sondages, les mailles reprennent la taille de Gironde XL"
     }
   ]
 }

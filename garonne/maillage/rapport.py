@@ -38,9 +38,12 @@ def ecrire(resultat, export: exports.Export) -> None:
 
     chiffres = _tableau([
         ("Zone", f"{z.nom} ({z.id})"),
-        ("Zone d'intérêt", f"s de {z.s_min:g} à {z.s_max:g} m autour du centre ({z.centre_x:.0f} ; {z.centre_y:.0f}), cap aval {z.cap_aval_deg:g}°"),
-        ("Sections ouvertes", f"amont à s = {z.s_amont:g} m ({d.section_amont.length:.0f} m de large), "
-                              f"aval à s = {z.s_aval:g} m ({d.section_aval.length:.0f} m), marge {z.marge_m:g} m"),
+        *([("Zone d'intérêt", "tout le domaine de Gironde XL"),
+           ("Frontières ouvertes", "celles de Gironde XL : " + ", ".join(f"{n} ({l.length / 1000:.1f} km)" for n, l in d.ouvertes))]
+          if z.complet else
+          [("Zone d'intérêt", f"s de {z.s_min:g} à {z.s_max:g} m autour du centre ({z.centre_x:.0f} ; {z.centre_y:.0f}), cap aval {z.cap_aval_deg:g}°"),
+           ("Sections ouvertes", f"amont à s = {z.s_amont:g} m ({d.section_amont.length:.0f} m de large), "
+                                 f"aval à s = {z.s_aval:g} m ({d.section_aval.length:.0f} m), marge {z.marge_m:g} m")]),
         ("Domaine", f"{d.aire_km2:.3f} km², {d.nb_iles} île(s)"),
         ("Nœuds / triangles", f"{m.noeuds:,} / {m.triangles:,}".replace(",", " ")),
         ("Arêtes", f"{np.percentile(longueurs, 5):.1f} m (5 %), médiane {np.median(longueurs):.1f} m, "

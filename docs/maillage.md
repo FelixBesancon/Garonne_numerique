@@ -44,8 +44,22 @@ Les rives viennent du contour du modèle parent : on reconstitue la zone en eau 
 îles), puis on garde la partie comprise entre les deux sections qui contient le centre de la zone. Les
 îles sont conservées comme des trous du maillage.
 
-La bibliothèque de zones est `referentiels/domaines.json`. Elle contient pour l'instant la zone du
-modèle Ambès v3.1 (`ambes_501_512`) ; on y ajoute une zone en recopiant le même format.
+La bibliothèque de zones est `referentiels/domaines.json`. Elle contient la zone du modèle Ambès v3.1
+(`ambes_501_512`) et l'estuaire complet ; on y ajoute une zone en recopiant le même format.
+
+**Estuaire complet** (zone `estuaire_complet`, type `complet`). Le domaine est tout celui de Gironde XL,
+avec ses propres frontières ouvertes, lues dans son fichier de conditions aux limites `girgc93.cli`
+(rangé à côté de la géométrie, ou `GARONNE_CLI_PARENT`) : **la mer** (la plus longue), **la Garonne**
+(la plus au sud) et **la Dordogne**. Loin des sondages, la taille des mailles suit celle de Gironde XL
+(jamais plus fine que le réglage « Rives ») : au large, les mailles font plusieurs kilomètres, comme dans
+Gironde XL. Aux étapes suivantes : les forçages imposent les cotes et vitesses de Gironde XL **telles
+quelles** à ses propres frontières (recalage « aucun » proposé, pas d'ajustement de débit), et la
+validation compare l'essai à tous les marégraphes du domaine.
+
+**La carte.** Le formulaire montre la zone sur une carte (OpenStreetMap ou orthophoto IGN) : contour en
+eau de Gironde XL, centre, axe et zone d'intérêt, puis le domaine et ses frontières ouvertes. Pour une
+zone personnalisée, mode « Clic = centre », cliquer sur le poste ou le tronçon, puis cliquer un peu plus
+en aval : le centre et le cap se remplissent ; la zone d'intérêt et la marge se règlent dans le formulaire.
 
 ### 2. La finesse
 

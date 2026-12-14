@@ -144,13 +144,19 @@ def _bords(polygone: Polygon, sections: dict[int, LineString], taille):
     return sommets, marques, segments, marques_seg, trous
 
 
-def mailler(polygone: Polygon, section_amont: LineString, section_aval: LineString, taille,
-            angle_min: float = ANGLE_MIN, passes_max: int = PASSES_MAX, origine=None) -> Maillage:
-    """Maille le polygone (îles comprises). `taille(x, y)` donne la taille cible (m) en tout point."""
+def mailler(polygone: Polygon, section_amont: LineString | None, section_aval: LineString | None, taille,
+            angle_min: float = ANGLE_MIN, passes_max: int = PASSES_MAX, origine=None,
+            ouvertes: dict | None = None) -> Maillage:
+    """Maille le polygone (îles comprises). `taille(x, y)` donne la taille cible (m) en tout point.
+
+    ouvertes : {code: ligne} des frontières ouvertes (codes 2, 3, 4...) ; par défaut les deux sections
+    d'un tronçon (AMONT, AVAL). Les nœuds d'une frontière portent son code."""
     origine = np.asarray(origine if origine is not None else polygone.bounds[:2], dtype=float)
     taille_loc = lambda x, y: taille(np.asarray(x) + 0 * x, np.asarray(y) + 0 * y)
-    sommets, marques, segments, marques_seg, trous = _bords(
-        polygone, {AMONT: section_amont, AVAL: section_aval}, taille_loc)
+    if ouvertes is None:
+        ouvertes = {AMONT: section_amont, AVAL: section_aval}
+    code_max = max(ouvertes) if ouvertes else AVAL
+    sommets, marques, segments, marques_seg, trous = _bords(polygone, ouvertes, taille_loc)
     entree = {"vertices": sommets - origine, "vertex_markers": marques[:, None], "segments": segments,
               "segment_markers": marques_seg[:, None]}
     if trous:
@@ -173,7 +179,7 @@ def mailler(polygone: Polygon, section_amont: LineString, section_aval: LineStri
         resultat = tr.triangulate(resultat, f"rpq{angle_min:g}Ya")
     v, t = resultat["vertices"] + origine, resultat["triangles"].astype(np.int64)
     m = resultat["vertex_markers"].ravel().astype(int)
-    m[m > 3] = 0
+    m[m > code_max] = 0
     # sens trigonométrique
     p = v[t]
     signe = (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1]) - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])
@@ -189,7 +195,8 @@ def mailler(polygone: Polygon, section_amont: LineString, section_aval: LineStri
 
 def contour_ordonne(m: Maillage) -> list[np.ndarray]:
     """Nœuds de bord dans l'ordre : contour extérieur dans le sens trigonométrique en commençant par le
-    premier nœud de la section amont, puis chaque île dans le sens horaire (convention TELEMAC)."""
+    premier nœud de la première frontière ouverte (section amont d'un tronçon, la mer pour le domaine
+    complet), puis chaque île dans le sens horaire (convention TELEMAC)."""
     a = np.concatenate([m.ikle[:, [0, 1]], m.ikle[:, [1, 2]], m.ikle[:, [2, 0]]])
     cle = np.sort(a, axis=1)
     _, inverse, nombre = np.unique(cle, axis=0, return_inverse=True, return_counts=True)

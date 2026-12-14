@@ -76,17 +76,22 @@ def prereglage(nom: str) -> Finesse:
 class ChampTaille:
     """Taille cible en tout point, à partir des carrés du fond rangés par famille."""
 
-    def __init__(self, fond_xy: np.ndarray, fond_famille: np.ndarray, finesse: Finesse):
+    def __init__(self, fond_xy: np.ndarray, fond_famille: np.ndarray, finesse: Finesse, loin=None):
+        """loin(x, y) : taille loin de tout sondage, si elle varie (domaine complet : celle de Gironde XL,
+        jamais plus fine que finesse.rives) ; par défaut finesse.rives partout."""
         self.finesse = finesse
+        self.loin = loin
         self.arbres = {f: cKDTree(fond_xy[fond_famille == f]) for f in FAMILLES if (fond_famille == f).any()}
 
     def __call__(self, x, y) -> np.ndarray:
         pts = np.c_[np.ravel(x), np.ravel(y)]
         f = self.finesse
         pente = f.progressivite - 1.0
-        h = np.full(len(pts), f.rives, dtype=float)
+        h = (np.full(len(pts), f.rives, dtype=float) if self.loin is None
+             else np.maximum(f.rives, self.loin(pts[:, 0], pts[:, 1])))
+        borne = float(h.max()) if len(h) else f.rives
         for famille, arbre in self.arbres.items():
-            d, _ = arbre.query(pts, distance_upper_bound=(f.rives - f.taille(famille)) / max(pente, 1e-6) + 1)
+            d, _ = arbre.query(pts, distance_upper_bound=(borne - f.taille(famille)) / max(pente, 1e-6) + 1)
             d = np.where(np.isfinite(d), d, np.inf)
             h = np.minimum(h, f.taille(famille) + pente * d)
         return h

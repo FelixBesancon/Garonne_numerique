@@ -226,3 +226,18 @@ def test_replanifier():
     assert np.allclose(Un, 0.5 + 0.1 * Zn) and np.allclose(Vn, -Un)
     Z9, U9, _ = conditions.replanifier(Z, U, U, 9)
     assert np.allclose(Z9, Z) and np.allclose(U9, U)
+
+
+def test_domaine_complet_frontieres_telles_quelles(donnees, monkeypatch):
+    """Domaine complet : vitesses du parent imposées telles quelles (pas d'ajustement de débit)."""
+    m = _maillage_essai(donnees, monkeypatch)
+    m.manifeste["reglages"]["zone"]["type"] = "complet"
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    obs = lambda site, debut, fin: shom_ign69(pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")) \
+        + maregraphes.MAREGRAPHES[site]["dzhref"]
+    res = fch.calculer(m, parent.inventaire()[0], JOUR + pd.Timedelta(hours=20), duree_h=12, mode="aucun", observations=obs)
+    assert res.maillage.complet and res.maillage.directions.shape == (2, 2)
+    assert all(np.allclose(f, 1.0) for f in res.conditions.facteur_vitesses.values())
+    assert "telles quelles" in ctl.texte(res.controles)
