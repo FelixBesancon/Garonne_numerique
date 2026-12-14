@@ -65,8 +65,8 @@ le fleuve** : posés à l'envers, les repères s'échangent. La distance à la m
 maillage de Gironde XL depuis sa frontière en mer (méandre de Bordeaux et bras de la Dordogne compris) ;
 sans `girgc93.cli`, à vol d'oiseau depuis l'embouchure. La zone d'intérêt va d'un repère à
 l'autre, la **marge** place les sections au-delà ; centre, cap, s min et s max se remplissent et restent
-modifiables. Le reste du temps, la carte sert seulement à naviguer. Fond de carte au choix : plan
-OpenStreetMap, photos aériennes IGN, satellite (Esri), plan IGN.
+modifiables. Le reste du temps, la carte sert seulement à naviguer. Fond de carte (plan
+OpenStreetMap ou photos aériennes IGN) et couches affichées : bouton en haut à droite de la carte.
 
 ### 2. La finesse
 
