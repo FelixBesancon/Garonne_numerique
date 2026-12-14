@@ -205,7 +205,9 @@ def controler(res: Resultat) -> list[Controle]:
                           f"{r['duree_h']:g} h simulées ; environ {minutes:.0f} min sur 4 cœurs du hub"))
     chauffe = (pd.Timestamp(fm["debut_interet_utc"]) - pd.Timestamp(fm["depart_utc"])).total_seconds() / 3600
     liste.append(Controle("Chauffe", ATTENTION if chauffe < 0.5 else OK,
-                          f"{chauffe:.1f} h entre le départ (pleine mer) et le début de la période d'intérêt"))
+                          f"{chauffe:.1f} h entre le départ ("
+                          f"{'basse mer' if fm.get('etale_depart') == 'BM' else 'pleine mer'}) et le début de la "
+                          f"période d'intérêt"))
     # Caractères du fichier de calcul (Lisos réécrit le fichier : on reste en ASCII)
     non_ascii = sorted({c for c in res.cas if ord(c) > 127})
     liste.append(Controle("Caractères du fichier de calcul", ATTENTION if non_ascii else OK,
