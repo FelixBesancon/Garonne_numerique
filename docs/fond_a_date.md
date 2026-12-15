@@ -483,7 +483,7 @@ Le 10/12/2026, le package `bathymetrie/` est devenu `garonne/fond/`. Ce qui chan
 - chaque export a un `manifeste.json` et un `rapport.html` (le tableau de bord, ex-`index.html`) ;
 - les dossiers viennent du fichier `.env` ; `google-cloud-storage` n'est plus nécessaire sans Vigie ;
 - `validation_masquage.ipynb` devient `1_bathymetrie/etudes/etude_masquage_generaux.ipynb` (étude ponctuelle,
-  à ne pas confondre avec `5_validation`, qui valide un modèle TELEMAC contre les marégraphes) ;
+  à ne pas confondre avec la validation des étapes 4 et 5, qui valide un modèle TELEMAC contre les marégraphes) ;
 - **non-régression** : sur un même socle, la grille est identique carré par carré à celle de
   NOUVEAU_bathymetrie (5 jeux de réglages testés : défaut, sans lissage, masquage, carrés de 2,5 m,
   mode PROCHE). Sur le hub, avec le vrai socle :

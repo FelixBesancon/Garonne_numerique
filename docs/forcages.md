@@ -59,6 +59,21 @@ Gardées pour plus tard, à étudier :
    des simulations existantes, puis sur des mesures de courant (demandées à Ambès).
 3. **Des mesures de courant** (ADCP) aux sections, s'il en existe un jour en continu.
 
+## L'objectif : étude libre ou Tension d'amarres
+
+Le formulaire commence par l'**objectif**, enregistré dans le manifeste des forçages.
+
+- **Étude libre** : tous les réglages restent ouverts.
+- **Tension d'amarres** : les forçages sont faits pour être calculés en entier à l'étape 5 puis envoyés à
+  Tension d'amarres. Le formulaire fixe ce qui, sinon, bloquerait la suite : recalage « pleines et basses
+  mers » au marégraphe, sans saisie d'écarts et avec la forme du SHOM (les basses mers comptent pour le clair
+  sous quille) ; durée d'au moins 24 h ; début après la première basse mer observée (avant, le recalage
+  n'a pas de basse mer d'appui) ; maillage d'une zone, pas de l'estuaire complet. Le contrôle « Objectif
+  Tension d'amarres » bloque l'export si l'un de ces points manque.
+
+L'objectif ne fixe pas **où** se fera le calcul complet : sur le hub ou sur Lisos, au choix à l'étape 5.
+Seul l'envoi vers Tension d'amarres demande des forçages faits avec cet objectif.
+
 ## Comment ça marche
 
 ```

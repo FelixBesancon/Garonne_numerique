@@ -5,8 +5,8 @@
 Projet du Grand Port Maritime de Bordeaux, porté par Félix Besançon (stage GPMB, 2026-2027).
 
 > **État : en construction (décembre 2026).** Le socle commun est en place (configuration, exports,
-> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `0_socle`, `1_fond_a_date`, `2_maillage`, `3_forcages`, `4_modelisation`, `5_validation`.
-> Les autres notebooks du parcours (`4.1_modelisation_navire`, `outils/nettoyage`) arrivent étape par étape.
+> contrôles, références verticales, fichiers TELEMAC). **Étapes disponibles** : `0_socle`, `1_fond_a_date`, `2_maillage`, `3_forcages`, `4_essai`, `5_modelisation`.
+> Les autres notebooks du parcours (étape 6 avec navire) arrivent étape par étape.
 > Le détail des choix est dans [ARCHITECTURE.md](ARCHITECTURE.md), le mode d'emploi dans
 > [docs/guide_utilisateur.md](docs/guide_utilisateur.md).
 >
@@ -35,9 +35,9 @@ sur quatre marées.
 | 1 | `1_fond_a_date` | levés socle Giros et Vigie | un fond : grille de 5 m à une date |
 | 2 | `2_maillage` | un fond | un maillage TELEMAC pour une zone |
 | 3 | `3_forcages` | un maillage et une période | des forçages : limites, météo, recalage SHOM |
-| 4 | `4_modelisation` | un maillage et des forçages | un modèle d'essai ou un dépôt Lisos |
-| 4.1 | `4.1_modelisation_navire` | idem, plus un scénario navire | idem, avec la trace du navire à quai |
-| 5 | `5_validation` | les résultats d'un modèle d'essai | un rapport de validation (HTML unique) |
+| 4 | `4_essai` | un maillage et des forçages | un essai court sur le hub et sa validation contre le SHOM |
+| 5 | `5_modelisation` | un modèle dont l'essai est validé | le calcul complet (hub ou dépôt Lisos), sa validation, l'envoi vers Tension d'amarres |
+| 6 | à venir | idem, plus un scénario navire | idem, avec la trace du navire à quai |
 | 0 | `outils/nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
 
 Chaque notebook montre un aperçu et des contrôles avant d'exporter, puis donne un lien vers le
@@ -64,8 +64,8 @@ ce qu'on dépose (`entrees/`) et ce que produisent les notebooks (`exports/`).
 │   └── shom/                          observations SHOM téléchargées
 └── exports/                           ce que produisent les notebooks, un dossier par étape
     ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/
-    ├── 4_modelisation/essais/  4_modelisation/lisos/
-    └── 5_validation/
+    ├── 4_essai/essais/  4_essai/validations/
+    └── 5_modelisation/calculs/  5_modelisation/lisos/  5_modelisation/validations/
 ```
 
 Chaque export contient ses fichiers de données, un `manifeste.json` (d'où il vient, avec quels
@@ -80,9 +80,9 @@ garonne-numerique/
 ├── 1_bathymetrie/   1_fond_a_date : le fond à une date (+ etudes/ : études ponctuelles)
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
 ├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM
-├── 4_modelisation/  4_modelisation : essai sur le hub ou dépôt Lisos (navire : à venir)
-├── 5_validation/    5_validation : un essai comparé aux marégraphes SHOM (rapport HTML unique),
-│                    puis envoi vers Tension d'amarres (docs/echanges.md)
+├── 4_essai/         4_essai : essai court sur le hub, validé contre les marégraphes SHOM
+├── 5_modelisation/  5_modelisation : calcul complet (hub ou Lisos), validation, puis envoi vers
+│                    Tension d'amarres (docs/echanges.md) ; navire : étape 6, à venir
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)
@@ -114,6 +114,6 @@ Le projet reprend et rassemble :
 
 - `NOUVEAU_bathymetrie` (novembre 2026), qui devient l'étape 1 sans perte de fonction ;
 - le modèle local d'Ambès (versions 0 à 3.1, 8 et 9 décembre 2026), qui sert de test de non-régression ;
-- le notebook de validation des niveaux contre le SHOM (9 décembre 2026), qui devient l'étape 5.
+- le notebook de validation des niveaux contre le SHOM (9 décembre 2026), repris dans la validation des étapes 4 et 5.
 
 Félix Besançon

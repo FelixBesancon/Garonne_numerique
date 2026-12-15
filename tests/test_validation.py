@@ -49,7 +49,7 @@ def _resultats(essai, decalage_m=0.0, retard_min=0.0, sans_maregraphe=False):
     t = depart + pd.to_timedelta(temps - retard_min * 60, unit="s")
     zs = tf.shom_ign69(pd.DatetimeIndex(t)).to_numpy() + decalage_m
     n = len(xy)
-    selafin.ecrire(essai.dossier / "r2d_essai.slf", xy[:, 0], xy[:, 1], r["triangles"],
+    selafin.ecrire(val.fichier_resultat(essai), xy[:, 0], xy[:, 1], r["triangles"],
                    [("FREE SURFACE", "M"), ("BOTTOM", "M")], list(temps),
                    lambda k: [np.full(n, zs[k]), np.full(n, -12.0)], date_origine=depart.to_pydatetime())
 
@@ -73,11 +73,17 @@ def test_favorable_puis_lisos_vert(essai):
     assert man["verdict"] == val.FAVORABLE and man["empreinte_modele"] == essai.manifeste["empreinte_modele"]
     assert man["entrees"] == {"essai": essai.id}
     assert sorted(p.name for p in res.dossier.iterdir()) == ["manifeste.json", "rapport.html"]
-    # Le dépôt Lisos du même modèle passe au vert
+    assert res.dossier.parent.name == "validations" and res.dossier.parent.parent.name == "4_essai"
+    # L'essai validé est allégé : rapport, manifeste, fichier de calcul et journal seulement
+    restants = {p.name for p in essai.dossier.iterdir()}
+    assert restants <= {"manifeste.json", "rapport.html", "calcul.log"} | {p for p in restants if p.endswith(".cas")}
+    assert exports.ouvrir(essai.dossier).manifeste["allege"]["supprimes"]
+    # Le calcul complet et le dépôt Lisos du même modèle passent au vert
     m = exports.trouver(essai.manifeste["entrees"]["maillage"])
     f = exports.trouver(essai.manifeste["entrees"]["forcages"])
-    lisos = mod.calculer(m, f, "lisos")
-    assert ctl.bilan(lisos.controles) == ctl.OK, ctl.texte(lisos.controles)
+    for mode in ("complet", "lisos"):
+        r = mod.calculer(m, f, mode)
+        assert ctl.bilan(r.controles) == ctl.OK, ctl.texte(r.controles)
 
 
 def test_a_revoir(essai):
@@ -109,20 +115,29 @@ def test_aucun_maregraphe(essai):
 
 
 def test_envoi_vers_tension(essai, tmp_path, monkeypatch):
-    """Essai validé envoyé dans le dossier d'échange : résultats et fiche (verdict, chauffe, zone)."""
+    """Seul un calcul complet fait avec des forçages « Tension d'amarres » s'envoie : résultats et fiche."""
     import json
     from garonne import echanges
     monkeypatch.setenv("GARONNE_ECHANGES", str(tmp_path / "echanges"))
-    _resultats(essai)
-    res = val.exporter(val.calculer(essai, observations=_shom_zh))
-    sortie = echanges.envoyer_simulation(essai, exports.ouvrir(res.dossier))
+    assert not echanges.peut_envoyer(essai)[0]                         # un essai ne s'envoie pas
+    m = exports.trouver(essai.manifeste["entrees"]["maillage"])
+    f = exports.trouver(essai.manifeste["entrees"]["forcages"])
+    libre = mod.exporter(mod.calculer(m, f, "complet", sans_essai=True))
+    assert not echanges.peut_envoyer(exports.ouvrir(libre.dossier))[0]  # forçages sans l'objectif Tension
+    f.manifeste["objectif"] = "tension"
+    calcul = exports.ouvrir(mod.exporter(mod.calculer(m, f, "complet", sans_essai=True)).dossier)
+    assert calcul.dossier.parent.name == "calculs" and (calcul.dossier / "lancer.sh").exists()
+    assert echanges.peut_envoyer(calcul)[0]
+    _resultats(calcul)
+    res = val.exporter(val.calculer(calcul, observations=_shom_zh))
+    assert res.dossier.parent.parent.name == "5_modelisation"
+    assert val.fichier_resultat(calcul).exists()                       # un calcul complet n'est pas allégé
+    sortie = echanges.envoyer_simulation(calcul, exports.ouvrir(res.dossier))
     assert sortie["2d"].name.startswith("gn2d_") and sortie["2d"].exists()
     assert sortie["2d"].parent == tmp_path / "echanges" / "simulations"
-    f = json.loads(sortie["fiche"].read_text(encoding="utf-8"))
-    assert f["source"] == "Garonne numérique" and f["essai"] == essai.id
-    assert f["validation"]["verdict"] == val.FAVORABLE and f["chauffe_h"] > 0
-    assert f["empreinte_modele"] == essai.manifeste["empreinte_modele"]
-    assert [x["essai"] for x in echanges.simulations_envoyees()] == [essai.id]
-    # un nouvel envoi du même essai remplace le précédent
-    echanges.envoyer_simulation(essai)
+    fiche = json.loads(sortie["fiche"].read_text(encoding="utf-8"))
+    assert fiche["source"] == "Garonne numérique" and fiche["essai"] == calcul.id and fiche["objectif"] == "tension"
+    assert fiche["validation"]["verdict"] == val.FAVORABLE and fiche["chauffe_h"] > 0
+    assert [x["essai"] for x in echanges.simulations_envoyees()] == [calcul.id]
+    echanges.envoyer_simulation(calcul)                                  # un nouvel envoi remplace le précédent
     assert len(list((tmp_path / "echanges" / "simulations").glob("gn2d_*.json"))) == 1

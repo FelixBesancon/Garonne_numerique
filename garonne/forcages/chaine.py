@@ -144,6 +144,7 @@ class Resultat:
     deformation_recopiee: rec_mod.Deformation | None = None   # la même, recopiée jusqu'à la fin du fondu
     plage: tuple | None = None                # plage lisible de Gironde XL, en heure réelle (après recalage)
     type_depart: str = "PM"                   # départ à une pleine mer (PM) ou à une basse mer (BM)
+    objectif: str = "libre"                   # « tension » : forçages pour Tension d'amarres (verrous, OBJECTIFS)
 
     @property
     def etale_depart(self) -> str:
@@ -319,7 +320,7 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
              chauffe_h: float = CHAUFFE_H, mode: str = "extrema", maregraphe: str | None = None,
              ecarts_saisis: dict | None = None, observations=observations_shom, pas_min: int = PAS_BORD_MIN,
              methode_chauffe: str = "modele", preparation: Preparation | None = None,
-             corriger_forme: bool = True) -> Resultat:
+             corriger_forme: bool = True, objectif: str = "libre") -> Resultat:
     """Recalage, départ, conditions aux sections. Rien n'est écrit (sauf le cache SHOM).
 
     methode_chauffe : « modele » (chauffe sur les heures lisibles de Gironde XL) ou « recopiee » (ce qui manque
@@ -375,7 +376,8 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
         c = _fondre(c, construire(deform_b), poids)
     res = Resultat(m, simulation, rec, deform, c, debut_interet, fin, chauffe_h, z_parent, p.z_shom,
                    methode_chauffe=methode_chauffe, recopie=recopie, plage=(p.reel_min, p.reel_max),
-                   poids_recopie=poids, deformation_recopiee=deform_b, type_depart=type_depart)
+                   poids_recopie=poids, deformation_recopiee=deform_b, type_depart=type_depart,
+                   objectif=objectif)
     res.controles = controler(res)
     return res
 
@@ -409,6 +411,57 @@ def controle_basses_mers(res: "Resultat", n: pd.DataFrame) -> Controle:
     if not ok:
         texte += ". Pour une souille, vérifier le recalage (mode « Pleines et basses mers séparées », forme corrigée)"
     return Controle("Basses mers", OK if ok else ATTENTION, texte)
+
+
+OBJECTIFS = {"libre": "Étude libre", "tension": "Tension d'amarres"}
+DUREE_MIN_TENSION_H = 24.0   # Tension d'amarres étudie une journée au poste : deux basses mers au moins
+
+
+def premiere_bm_observee(recalage: rec_mod.Recalage) -> pd.Timestamp | None:
+    """Heure de la première basse mer observée par le SHOM et appariée (avant elle, le recalage n'a que des moyennes)."""
+    p = recalage.paires
+    if p is None or not len(p) or "type" not in p:
+        return None
+    bm = p[p.type == "BM"]
+    return pd.Timestamp(bm.heure_SHOM.min()) if len(bm) else None
+
+
+def verrous_tension(zone: dict, recalage: rec_mod.Recalage, debut, duree_h: float, saisie: bool) -> list[str]:
+    """Ce qui empêche des forçages de servir à Tension d'amarres (liste vide : rien). Utilisé par le formulaire
+    (avant le calcul) et par le contrôle « Objectif Tension d'amarres »."""
+    raisons = []
+    if zone.get("type") == "complet":
+        raisons.append("maillage de l'estuaire complet : choisir un tronçon autour du poste")
+    if recalage.mode != "extrema" or saisie or not len(recalage.paires):
+        raisons.append("recalage « Pleines et basses mers séparées » sur des observations SHOM obligatoire")
+    elif recalage.forme_montee is None:
+        raisons.append("correction de forme de la marée à garder cochée")
+    bm = premiere_bm_observee(recalage)
+    if bm is not None and pd.Timestamp(debut) < bm:
+        raisons.append(f"début avant la première basse mer observée ({bm:%d/%m %H:%M} UTC) : la cote y repose sur des "
+                       f"moyennes")
+    if duree_h < DUREE_MIN_TENSION_H:
+        raisons.append(f"période de {duree_h:g} h : au moins {DUREE_MIN_TENSION_H:g} h (deux basses mers)")
+    return raisons
+
+
+def controle_objectif_tension(res: "Resultat") -> Controle:
+    duree = (res.fin - res.debut_interet).total_seconds() / 3600
+    saisie = "saisi" in (res.recalage.source or "")
+    raisons = verrous_tension(res.maillage.zone, res.recalage, res.debut_interet, duree, saisie)
+    if raisons:
+        return Controle("Objectif Tension d'amarres", BLOQUANT, " ; ".join(raisons))
+    return Controle("Objectif Tension d'amarres", OK, "tronçon, recalage sur observations avec forme, début après la "
+                    f"première basse mer observée, {duree:g} h de période")
+
+
+def etales_de_la_periode(res: "Resultat") -> list[dict]:
+    """Pleines et basses mers de la période étudiée, à l'heure de la cote imposée (horloge des niveaux) : l'étape 4
+    s'en sert pour que l'essai contienne une pleine et une basse mer."""
+    e = res.deformation.extrema_reels
+    col = "heure_niveau" if "heure_niveau" in e else "heure_reelle"
+    e = e[(e[col] >= res.debut_interet) & (e[col] <= res.fin)]
+    return [{"type": t, "heure_utc": pd.Timestamp(h).isoformat()} for t, h in zip(e.type, e[col])]
 
 
 def chauffe_conseillee(zone: dict) -> tuple[float, float]:
@@ -452,7 +505,7 @@ def controler(res: Resultat) -> list[Controle]:
         liste.append(Controle("Recalage SHOM", ATTENTION,
                               "domaine complet : les frontières sont celles de Gironde XL (marée en mer, débits des "
                               "fleuves) ; recaler sur un seul marégraphe déformerait la marée imposée en mer. "
-                              "Mode « aucun » conseillé ; la validation (étape 5) compare ensuite à tous les marégraphes"))
+                              "Mode « aucun » conseillé ; la validation (étapes 4 et 5) compare ensuite à tous les marégraphes"))
     elif rec.mode == "aucun":
         liste.append(Controle("Recalage SHOM", OK if complet else ATTENTION,
                               "aucun : frontières de Gironde XL, imposées telles quelles" if complet else
@@ -483,7 +536,7 @@ def controler(res: Resultat) -> list[Controle]:
         liste.append(controle_basses_mers(res, n))
     else:
         liste.append(Controle("Écart au SHOM sur la période", OK, "pas d'observation SHOM sur la période (prévision) : "
-                                                                  "vérification à faire après coup dans 5_validation"))
+                                                                  "vérification à faire après coup, à la validation de l'essai (4_essai)"))
     vmax = c.vitesse_max
     liste.append(Controle("Vitesses imposées", ATTENTION if vmax > VITESSE_ALERTE else OK, f"jusqu'à {vmax:.2f} m/s"))
     for nom in c.noms:
@@ -501,6 +554,8 @@ def controler(res: Resultat) -> list[Controle]:
                               + (f" ; {bute:.0%} du temps en butée" if bute > 0.1 else "")))
     liste.append(Controle("Cote initiale", OK, f"{c.cote_initiale:.3f} m IGN69 (moyenne de la surface aux sections au départ, "
                                                 f"{res.etale_depart} : courant faible, démarrage calme)"))
+    if res.objectif == "tension":
+        liste.append(controle_objectif_tension(res))
     return liste
 
 
@@ -576,7 +631,8 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     if not ctl.exportable(res.controles) and not forcer:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
     rec, c = res.recalage, res.conditions
-    reglages = {"debut_interet": res.debut_interet.isoformat(), "duree_h": (res.fin - res.debut_interet).total_seconds() / 3600,
+    reglages = {"objectif": res.objectif,
+                "debut_interet": res.debut_interet.isoformat(), "duree_h": (res.fin - res.debut_interet).total_seconds() / 3600,
                 "chauffe_h": res.chauffe_h, "methode_chauffe": res.methode_chauffe, "recalage": rec.en_dict(),
                 "simulation_parent": {"debut": res.simulation.debut.isoformat(),
                                       "fichier_2d": res.simulation.fichier_2d.name, "fichier_3d": res.simulation.fichier_3d.name}}
@@ -597,7 +653,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
         methode_chauffe=res.methode_chauffe, prechauffe_h=round(res.prechauffe_h, 3),
         pas_bord_s=float(temps[1] - temps[0]) if len(temps) > 1 else None,
         cote_initiale_ign69=round(c.cote_initiale, 3), frontieres=c.noms,
-        recalage=rec.en_dict(),
+        recalage=rec.en_dict(), objectif=res.objectif, etales=etales_de_la_periode(res),
         fichiers={"bord": "bord.slf", "maregraphe": "maregraphe.csv", "extrema": "extrema.csv", "debits": "debits.csv",
                   "rapport": exports.RAPPORT},
         controles=[x.en_dict() for x in res.controles], bilan_controles=ctl.bilan(res.controles))
@@ -634,7 +690,7 @@ def _rapport(res: Resultat, export: exports.Export):
 <div class="note">Les conditions imposées aux sections viennent de Gironde XL, recalé sur le marégraphe du SHOM le plus
 proche : la marée de Gironde XL est décalée et ses niveaux corrigés pour que ses pleines et basses mers tombent à l'heure
 et à la hauteur observées. La validation du modèle (niveaux simulés contre le SHOM) se fait ensuite dans
-<code>5_validation</code>.</div>
+<code>4_essai</code> puis <code>5_modelisation</code>.</div>
 <h2>Figures</h2><p><img style="max-width:100%" src="data:image/png;base64,{_png(figure_niveaux(res))}"></p>
 <p><img style="max-width:100%" src="data:image/png;base64,{_png(figure_debits(res))}"></p>
 <footer>Garonne numérique, étape 3 (forçages), généré le {datetime.now():%d/%m/%Y %H:%M}</footer></body></html>"""

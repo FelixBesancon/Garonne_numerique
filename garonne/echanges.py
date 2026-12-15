@@ -3,13 +3,14 @@ echanges.py : le dossier d'échange avec Tension d'amarres (ajout du 14/12/2026)
 
     ~/data/echanges/                (GARONNE_ECHANGES ; côté Tension d'amarres : AMARRAGE_ECHANGES)
       simulations/   Garonne numérique -> Tension d'amarres
-                     gn2d_<zone>_<AAAAMMJJ>_<essai>.slf   résultats 2D d'un essai TELEMAC (étape 4)
-                     gn3d_<zone>_<AAAAMMJJ>_<essai>.slf   résultats 3D, s'ils existent
-                     gn2d_<zone>_<AAAAMMJJ>_<essai>.json  la fiche : zone, exports d'origine, chauffe,
-                                                          verdict de la validation SHOM (étape 5)
-      navires/       Tension d'amarres -> Garonne numérique 4.1 (à venir) : cas d'un navire à quai
+                     gn2d_<zone>_<AAAAMMJJ>_<calcul>.slf  résultats 2D d'un calcul complet (étape 5)
+                     gn3d_<zone>_<AAAAMMJJ>_<calcul>.slf  résultats 3D, s'ils existent
+                     gn2d_<zone>_<AAAAMMJJ>_<calcul>.json la fiche : zone, exports d'origine, chauffe,
+                                                          verdict de la validation SHOM du calcul
+      navires/       Tension d'amarres -> Garonne numérique, étape 6 (à venir) : cas d'un navire à quai
 
-L'envoi se fait depuis le notebook 5_validation, après la validation de l'essai : Tension d'amarres
+L'envoi se fait depuis le notebook 5_modelisation, après la validation du calcul complet, pour des forçages
+faits avec l'objectif « Tension d'amarres » (étape 3) : Tension d'amarres
 reçoit toujours un résultat comparé au SHOM, avec son verdict. Les cotes du fichier sont celles de
 TELEMAC (IGN69) : Tension d'amarres les convertit au zéro hydrographique à la lecture, comme pour
 Gironde XL. La marée est déjà recalée sur le SHOM (étape 3) : pas de décalage à ajouter là-bas.
@@ -56,7 +57,7 @@ def fiche(essai: exports.Export, validation: exports.Export | None) -> dict:
         "source": SOURCE,
         "envoye_le": datetime.now().isoformat(timespec="seconds"),
         "zone": {"id": zone["id"], "nom": zone["nom"], "type": zone.get("type", "troncon")},
-        "essai": essai.id, "maillage": maillage.id, "forcages": forcages.id if forcages else None,
+        "essai": essai.id, "objectif": m.get("reglages", {}).get("objectif", "libre"), "maillage": maillage.id, "forcages": forcages.id if forcages else None,
         "fond": maillage.manifeste.get("fond", {}).get("id"),
         "methode_fond": maillage.manifeste.get("fond", {}).get("methode"),
         "empreinte_modele": m.get("empreinte_modele"),
@@ -71,6 +72,18 @@ def fiche(essai: exports.Export, validation: exports.Export | None) -> dict:
                         "sites": v.get("sites"), "seuils": v.get("reglages", {}).get("seuils")}
                        if validation else None),
     }
+
+
+def peut_envoyer(calcul: exports.Export) -> tuple[bool, str]:
+    """Un calcul s'envoie vers Tension d'amarres s'il est complet (étape 5) et fait avec des forçages à
+    l'objectif « Tension d'amarres » (étape 3 : tronçon, recalage avec observations, période d'au moins 24 h)."""
+    m = calcul.manifeste
+    if m.get("etape") != "calculs":
+        return False, "seul un calcul complet (étape 5) s'envoie : un essai ne couvre que quelques heures"
+    if m.get("reglages", {}).get("objectif") != "tension":
+        return False, ("forçages faits sans l'objectif « Tension d'amarres » (étape 3) : refaire les forçages avec cet "
+                       "objectif, puis le calcul complet")
+    return True, "calcul complet, forçages faits pour Tension d'amarres"
 
 
 def envoyer_simulation(essai: exports.Export, validation: exports.Export | None = None) -> dict[str, Path]:

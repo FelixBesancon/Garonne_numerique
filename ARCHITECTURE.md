@@ -39,22 +39,24 @@ numéros (organisation du 11/12/2026).
 | 1 | `1_bathymetrie/1_fond_a_date` | levés socle Giros et Vigie | un **fond** : grille de 5 m à une date |
 | 2 | `2_maillage/2_maillage` | un fond | un **maillage** TELEMAC pour une zone |
 | 3 | `3_forcages/3_forcages` | un maillage et une période | des **forçages** : bords, météo, recalage SHOM |
-| 4 | `4_modelisation/4_modelisation` | un maillage et des forçages | un **modèle d'essai** ou un **dépôt Lisos** |
-| 4.1 | `4_modelisation/4.1_modelisation_navire` | idem, plus un scénario navire | la même chose, avec la trace du navire |
-| 5 | `5_validation/5_validation` | les résultats d'un modèle d'essai | un **rapport de validation** (HTML unique) |
+| 4 | `4_essai/4_essai` | un maillage et des forçages | un **essai** court sur le hub et son **rapport de validation** contre le SHOM |
+| 5 | `5_modelisation/5_modelisation` | un modèle dont l'essai est validé | le **calcul complet** (hub ou dépôt Lisos), sa validation, l'envoi vers Tension d'amarres |
+| 6 | à venir | idem, plus un scénario navire | le même calcul, avec la trace du navire à quai |
 | outil | `outils/nettoyage` | tous les exports | inventaire et suppression des exports et de leurs rapports |
 
-Le notebook 4.1 n'est pas une étape de plus : c'est une variante du 4, qui ajoute le navire.
+La validation contre le SHOM n'est plus une étape à part : elle suit chaque calcul, dans le notebook qui l'a lancé.
 
 ### 2.1 Le parcours idéal
 
 ```
-1 fond -> 2 maillage -> 3 forçages -> 4 modèle d'essai -> lancement sur le hub
-       -> 5 validation (verdict favorable) -> 4 dépôt Lisos (sans alerte) -> GitLab -> Lisos
+1 fond -> 2 maillage -> 3 forçages (objectif : étude libre ou Tension d'amarres)
+       -> 4 essai sur le hub -> validation (verdict favorable)
+       -> 5 calcul complet sur le hub -> validation -> envoi vers Tension d'amarres
+         ou 5 dépôt Lisos -> GitLab -> Lisos
 ```
 
-On peut toujours générer un dépôt Lisos directement, mais le notebook 4 affiche alors des alertes
-(voir 5.3).
+Sans essai validé, le calcul complet est bloqué, sauf si on coche « Modèle déjà éprouvé » (noté en orange
+et dans le manifeste).
 
 ### 2.2 Rôle de chaque étape
 
@@ -79,15 +81,15 @@ Assemble un maillage et des forçages en un modèle TELEMAC-3D complet (fichier 
 gabarit, fichier binaire de bord, conditions aux limites, routines Fortran). Sortie au choix :
 modèle d'essai (dossier local, commande de lancement sur le hub) ou dépôt Lisos (dossier prêt à pousser).
 
-**4.1 Modélisation avec navire**
+**6. Modélisation avec navire (à venir)**
 Reçoit un scénario navire exporté par Tension d'amarres (poste, position le long du quai, coque,
 tirant d'eau) et le transforme en champ de pression sous la coque (« trace » du navire). Active la
 version non hydrostatique.
 
-**5. Validation**
-Compare les résultats d'un modèle d'essai aux marégraphes SHOM situés dans la zone, et au modèle parent.
-Produit un **fichier HTML unique et autonome** (tableaux, figures, verdict) et un verdict lisible par le
-notebook 4.
+**Validation (dans les étapes 4 et 5)**
+Compare les résultats d'un calcul (essai ou complet) aux marégraphes SHOM situés dans la zone, et au modèle
+parent. Produit un **fichier HTML unique et autonome** (tableaux, figures, verdict) et un verdict lisible
+par l'étape 5, qui demande un essai validé avant le calcul complet.
 
 **0. Nettoyage**
 Inventaire des exports et de leurs rapports (taille, date, utilisation par d'autres exports),
@@ -109,7 +111,7 @@ Pour éviter toute confusion entre les deux « validations » du projet :
 | Notebook | Ce qu'il vérifie | Sur quoi | Quand l'utiliser |
 |---|---|---|---|
 | `etudes/etude_masquage_generaux` (ancien `validation_masquage`) | que le rayon de masquage des généraux le long du chenal (20 m) n'efface pas d'information utile | un fond (étape 1), cas des feuilles GXF08 et GXF09 | une fois, avant d'activer le masquage par défaut, ou si ce réglage change |
-| `5_validation` | que les niveaux d'eau simulés collent aux marégraphes du SHOM | les résultats d'un modèle d'essai (étape 4) | après chaque modèle d'essai, avant de générer un dépôt Lisos |
+| `4_essai` et `5_modelisation` (section 5) | que les niveaux d'eau simulés collent aux marégraphes du SHOM | les résultats d'un essai ou d'un calcul complet | après chaque calcul ; l'essai validé ouvre le calcul complet |
 
 ### 2.4 Présentation commune à tous les notebooks
 
@@ -147,8 +149,8 @@ garonne-numerique/
 │   └── etudes/                  notebooks d'étude ponctuels (voir section 2.3) : etude_masquage_generaux
 ├── 2_maillage/                  2_maillage.ipynb
 ├── 3_forcages/                  3_forcages.ipynb
-├── 4_modelisation/              4_modelisation.ipynb, 4.1_modelisation_navire.ipynb
-├── 5_validation/                5_validation.ipynb
+├── 4_essai/                     4_essai.ipynb
+├── 5_modelisation/              5_modelisation.ipynb
 ├── outils/                      nettoyage.ipynb, scripts de contrôle (comparaison avec NOUVEAU_bathymetrie)
 ├── garonne/                     le package Python
 │   ├── config.py                chemins, lecture du fichier .env
@@ -186,10 +188,13 @@ les calculs) et ce qui **sort** (les exports des notebooks). Organisation du 11/
     ├── 1_bathymetrie/              AAAAMMJJ_<sources>_<id>/
     ├── 2_maillage/                 <zone>_<préréglage>_<id>/
     ├── 3_forcages/                 <zone>_AAAAMMJJ_<id>/
-    ├── 4_modelisation/
-    │   ├── essais/                 <zone>_AAAAMMJJ_<id>/
-    │   └── lisos/                  <zone>_AAAAMMJJ_<id>/
-    └── 5_validation/               <id du modèle>/
+    ├── 4_essai/
+    │   ├── essais/                 <zone>_AAAAMMJJ_<id>/ (allégé après validation)
+    │   └── validations/            <zone>_AAAAMMJJ_<id>/
+    └── 5_modelisation/
+        ├── calculs/                <zone>_AAAAMMJJ_<id>/
+        ├── lisos/                  <zone>_AAAAMMJJ_<id>/
+        └── validations/            <zone>_AAAAMMJJ_<id>/
 ```
 
 Les clés (Vigie, jeton GitLab) ne sont jamais dans ce dossier : elles restent dans `~/.secrets/` et
@@ -251,7 +256,7 @@ utile pour la forme d'un navire ; au-delà d'environ 150 000 nœuds, alerte sur 
 | Frottement | Nikuradse, ks = 7 mm | Ambès v2 et suivantes |
 | Turbulence | longueur de mélange (Tsanis), comme Gironde XL | Gironde XL |
 | Météo | vent et pression AROME (environ 1,5 km, horaire) ; vent uniforme pour une petite zone | proposition |
-| Non hydrostatique | désactivé ; activé avec un navire (4.1) | proposition |
+| Non hydrostatique | désactivé ; activé avec un navire (étape 6) | proposition |
 
 ## 5. Contrôles et alertes
 
@@ -299,7 +304,7 @@ sans secret) sert de modèle. Aucun secret n'est jamais copié dans un export ni
 ## 8. Lien avec Tension d'amarres
 
 - **Vers Garonne numérique** : Tension d'amarres exporte un scénario navire (`scenario_navire.json` :
-  poste, position, coque, tirant d'eau), lu par le notebook 4.1.
+  poste, position, coque, tirant d'eau), lu par l'étape 6 (à venir).
 - **Depuis Garonne numérique** : Tension d'amarres lit les courants au poste dans les résultats d'un
   modèle (fichiers Sélafin ou API selafapi avec l'identifiant de l'activité Lisos).
 
@@ -308,9 +313,9 @@ sans secret) sert de modèle. Aucun secret n'est jamais copié dans un export ni
 1. Socle commun : configuration, manifestes et liens, références verticales, lecture et écriture TELEMAC.
 2. Reprise de la chaîne bathymétrique en notebook 1, sans perte de fonction.
 3. Notebooks 2, 3 et 4, jusqu'au **test de non-régression** : regénérer le modèle Ambès v3.1 à l'identique.
-4. Notebook 5 (rapport HTML unique), notebook de nettoyage (`outils/`).
+4. Validation (rapport HTML unique), notebook de nettoyage (`outils/`).
 5. Météo, complément IGN des parties découvrantes.
-6. Notebook 4.1 et lien avec Tension d'amarres.
+6. Étape 6 (navire) et lien avec Tension d'amarres.
 7. Documentation utilisateur.
 
 ## 10. Points ouverts

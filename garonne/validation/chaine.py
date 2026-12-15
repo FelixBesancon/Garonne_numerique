@@ -1,16 +1,18 @@
 """
-chaine.py : validation d'un essai TELEMAC (étape 5) contre les marégraphes du SHOM.
+chaine.py : validation d'un calcul TELEMAC contre les marégraphes du SHOM (essai, étape 4 ; calcul complet,
+étape 5).
 
-    essai terminé (étape 4) : r2d_essai.slf
+    calcul terminé : r2d_*.slf
         -> surface libre simulée aux marégraphes compris dans le domaine, convertie en m ZH
         -> observations SHOM (m ZH, cache dans <données>/entrees/shom/) et, en option, Gironde XL brut
         -> indicateurs sur la période d'intérêt (chauffe écartée) : biais, RMSE, corrélation, et pour
            chaque pleine et basse mer, l'écart de cote et l'écart d'heure
         -> verdict (favorable / à revoir / non évaluable) selon des seuils réglables
-        -> export : <données>/exports/5_validation/<zone>_AAAAMMJJ_<id>/rapport.html (page unique,
-           figures intégrées) et manifeste.json (verdict, empreinte du modèle, indicateurs)
+        -> export : <données>/exports/4_essai/validations/ (essai) ou 5_modelisation/validations/ (calcul
+           complet), rapport.html (page unique, figures intégrées) et manifeste.json (verdict, empreinte, indicateurs)
 
-Un verdict favorable rend vert le voyant du dépôt Lisos de même empreinte (étape 4).
+Un verdict favorable de l'essai ouvre le calcul complet du même modèle (même empreinte) à l'étape 5. Une fois
+l'essai validé, son dossier est allégé (alleger_essai) : on garde rapport, manifeste, fichier de calcul et journal.
 
 Conventions : temps en UTC ; écart = modèle - SHOM (positif : modèle trop haut) ; avance = heure SHOM -
 heure modèle (positif : le modèle est en avance).
@@ -50,9 +52,30 @@ def fichier_resultat(essai: exports.Export) -> Path:
     return essai.dossier / noms[0]
 
 
-def essais_termines() -> list[exports.Export]:
-    """Essais de l'étape 4 qui ont un fichier de résultats 2D (du plus récent au plus ancien)."""
-    return [e for e in exports.lister("essais") if fichier_resultat(e).exists()]
+def essais_termines(etape: str = "essais") -> list[exports.Export]:
+    """Calculs qui ont un fichier de résultats 2D (du plus récent au plus ancien) : essais de l'étape 4
+    (etape="essais") ou calculs complets de l'étape 5 (etape="calculs")."""
+    return [e for e in exports.lister(etape) if fichier_resultat(e).exists()]
+
+
+GARDES_ESSAI = ("manifeste.json", "rapport.html", "calcul.log")
+
+
+def alleger_essai(essai: exports.Export) -> list[str]:
+    """Essai validé : ne garde que le manifeste, le rapport, le fichier de calcul et le journal (les entrées se
+    retrouvent dans les exports de maillage et de forçages ; les résultats ont servi à la validation). Renvoie
+    les noms supprimés, notés dans le manifeste."""
+    import shutil
+    garder = set(GARDES_ESSAI) | {p.name for p in essai.dossier.glob("t3d_*.cas")}
+    supprimes = []
+    for p in sorted(essai.dossier.iterdir()):
+        if p.name in garder:
+            continue
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+        supprimes.append(p.name)
+    essai.manifeste["allege"] = {"le": datetime.now().isoformat(timespec="seconds"), "supprimes": supprimes}
+    essai.ecrire_manifeste()
+    return supprimes
 
 
 def _forcages(essai: exports.Export) -> exports.Export | None:
@@ -377,8 +400,8 @@ def rapport_html(res: Resultat) -> str:
 Période comparée : {res.debut:%d/%m/%Y %H:%M} à {res.fin:%d/%m/%Y %H:%M} UTC (chauffe écartée).
 Niveaux en m au-dessus du zéro hydrographique local de chaque marégraphe.</p>
 <p>Seuils d'un verdict favorable : RMSE sous {s['rmse_m']:.2f} m, et à chaque pleine et basse mer un écart de cote
-sous {s['ecart_niveau_m']:.2f} m et un écart d'heure sous {s['ecart_heure_min']:.0f} min. Un verdict favorable rend
-vert le voyant du dépôt Lisos fait avec le même modèle (même empreinte).</p>
+sous {s['ecart_niveau_m']:.2f} m et un écart d'heure sous {s['ecart_heure_min']:.0f} min. Un verdict favorable de
+l'essai ouvre le calcul complet du même modèle (même empreinte) à l'étape 5.</p>
 {tableau.to_html(index=False, escape=False, classes='tableau') if len(tableau) else ''}
 <p>Marégraphes hors du domaine : {escape(hors)}.</p>
 <h2>Contrôles {ctl.VOYANTS[ctl.bilan(res.controles)]}</h2>{ctl.tableau_html(res.controles)}
@@ -386,7 +409,7 @@ vert le voyant du dépôt Lisos fait avec le même modèle (même empreinte).</p
 <h2>Conventions</h2><p>Écart = essai - SHOM (positif : l'essai est trop haut). Avance = heure SHOM - heure de l'essai
 (positif : l'essai est en avance). Les pleines et basses mers sont repérées sur les séries au pas de la minute,
 puis appariées à 3 h près.</p>
-<footer>Garonne numérique, étape 5 (validation), générée le {datetime.now():%d/%m/%Y %H:%M}. Félix Besançon</footer>
+<footer>Garonne numérique, validation ({"essai, étape 4" if res.essai.manifeste.get("etape") == "essais" else "calcul complet, étape 5"}), générée le {datetime.now():%d/%m/%Y %H:%M}. Félix Besançon</footer>
 </body></html>"""
 
 
@@ -396,7 +419,8 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
     m = res.essai.manifeste
     nom = m.get("nom", "essai")
-    export = exports.creer("validations", nom, entrees={"essai": res.essai.id},
+    essai_etape4 = m.get("etape") == "essais"
+    export = exports.creer("validations_essais" if essai_etape4 else "validations", nom, entrees={"essai": res.essai.id},
                            reglages={"seuils": res.seuils, "avec_parent": res.avec_parent})
     export.manifeste.update(
         description=f"Validation : {m.get('description', res.essai.dossier.name)}",
@@ -413,4 +437,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     export.rapport.write_text(rapport_html(res), encoding="utf-8")
     res.dossier = export.dossier
     print(f"Export : {export.dossier}")
+    if essai_etape4:
+        alleger_essai(res.essai)
+        print("Essai allégé : rapport, manifeste, fichier de calcul et journal gardés.")
     return res

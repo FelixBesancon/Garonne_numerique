@@ -1,27 +1,33 @@
-# Étape 4 : modélisation
+# Étapes 4 et 5 : essai et modélisation
 
-Le notebook `4_modelisation/4_modelisation.ipynb` assemble un **maillage** (étape 2) et des **forçages**
-faits pour ce maillage (étape 3) en un modèle **TELEMAC-3D** prêt à calculer. Il ne calcule rien
-lui-même : il écrit le dossier du modèle et, pour un essai, lance le calcul sur le hub.
+Deux notebooks assemblent un **maillage** (étape 2) et des **forçages** faits pour ce maillage (étape 3) en
+un modèle **TELEMAC-3D** :
 
-## Deux sorties
+- `4_essai/4_essai.ipynb` : un **essai** court sur le hub, puis sa validation contre le SHOM ;
+- `5_modelisation/5_modelisation.ipynb` : le **calcul complet** du même modèle, sur le hub ou en dépôt
+  Lisos, puis sa validation et l'envoi vers Tension d'amarres.
 
-| | Essai sur le hub | Dépôt Lisos |
-|---|---|---|
-| Dossier | `exports/4_modelisation/essais/` | `exports/4_modelisation/lisos/` |
-| Durée simulée | **essai court** (la chauffe, puis une demi-marée de la période) ou **calcul complet** (toute la période des forçages) | toujours toute la période |
-| En plus du modèle | `lancer.sh` (environnement TELEMAC du hub, 4 cœurs, en arrière-plan) | `lisos.json`, `.lisos.toml`, `README.md` |
-| Suite | « Lancer l'essai court » ou « Lancer le calcul complet » (l'avancement s'affiche tout seul), puis `5_validation` | pousser sur le dépôt GitLab de l'étude, puis « Run Job » sur Lisos |
+L'étape 6 (à venir) refera le calcul avec un navire à quai.
 
-L'essai court simule **toute la chauffe, puis une demi-marée de la période étudiée** (6 h 30, d'une étale à
-la suivante) : c'est là qu'un modèle mal réglé décroche (bancs découvrants, courants forts de la montée ou de
-la descente). Sa durée proposée dépend donc des forçages, de 9 à 14 h environ (`duree_essai_court`) ; elle se règle avec un curseur, de la chauffe + 3 h à la moitié du calcul complet. Il était fixé à
-9 h auparavant ; avec une chauffe plus longue (départ à l'étale, marée recopiée), 9 h ne couvraient plus
-qu'une ou deux heures de la période. À Ambès, 9 h simulées prennent environ 20 min sur 4 cœurs.
+## Trois sorties
 
-Dans le notebook, on **prépare** d'abord le modèle (fichier de calcul et contrôles, rien n'est écrit), puis
-on choisit : essai court, calcul complet, ou dépôt Lisos. Le temps de calcul et le volume des résultats des
-deux durées sont estimés sous les curseurs.
+| | Essai (étape 4) | Calcul complet sur le hub (étape 5) | Dépôt Lisos (étape 5) |
+|---|---|---|---|
+| Dossier | `exports/4_essai/essais/` | `exports/5_modelisation/calculs/` | `exports/5_modelisation/lisos/` |
+| Durée simulée | la chauffe, puis jusqu'à 2 h après la première pleine mer **et** la première basse mer de la période (réglable vers le haut) | toute la période des forçages | toute la période |
+| En plus du modèle | `lancer.sh` (environnement TELEMAC du hub, 4 cœurs, en arrière-plan) | `lancer.sh` | `lisos.json`, `.lisos.toml`, `README.md` ; archive .zip cochée d'office |
+| Après la validation | **allégé** : ne garde que `manifeste.json`, `rapport.html`, `calcul.log` et le fichier de calcul | gardé en entier (résultats envoyés à Tension d'amarres) | (calcul fait ailleurs) |
+
+**Pourquoi une pleine et une basse mer dans l'essai** : la validation juge le modèle à chaque pleine et
+basse mer ; sans l'une des deux, son verdict reste « à revoir ». La durée proposée vient des heures de
+marée des forçages (`duree_essai_court`, d'après les étales enregistrées dans leur manifeste). À Ambès,
+11 h simulées prennent environ 7 min sur 4 cœurs.
+
+**Pourquoi un essai avant le calcul complet** : il vérifie en quelques minutes que le modèle tourne et
+reproduit la marée. Le calcul complet (voyant « Essai validé ») est vert si un essai du **même modèle** a un
+verdict favorable, orange s'il est « à revoir », et **bloqué** sinon. La case **« Modèle déjà éprouvé :
+calculer sans essai validé »** lève le blocage (le voyant reste orange, et `sans_essai` est noté dans le
+manifeste) : utile quand on refait un calcul déjà éprouvé, aux mêmes endroits et sur les mêmes données.
 
 Le modèle de chaque sortie contient : le fichier de calcul `t3d_<zone>.cas`, `geometrie.slf` et
 `conditions.cli` (copiés du maillage), `bord.slf` (copié des forçages), `user_fortran/user_mesh_transf.f`
@@ -57,28 +63,28 @@ Le fichier est écrit **sans accents** : Lisos le relit, et TELEMAC n'aime pas l
 | Chauffe | (attention sous 30 min) |
 | Caractères du fichier de calcul | (attention si un caractère non ASCII reste) |
 | Mots-clés | un mot-clé est absent du dictionnaire de TELEMAC-3D installé (`GARONNE_TELEMAC`, sur le hub) |
-| Essai validé (dépôt Lisos) | jamais : **orange** tant qu'aucun essai identique n'a été validé à l'étape 5 |
+| Essai validé (étape 5) | aucun essai du même modèle n'a de validation exportée, et « Modèle déjà éprouvé » n'est pas cochée (orange si la validation est « à revoir » ou si la case est cochée) |
 
 ## L'empreinte du modèle
 
-Un essai et un dépôt Lisos faits avec les mêmes maillage, forçages, frottement, pas de temps et couches
-ont la même **empreinte du modèle** (dans le manifeste et le rapport). C'est elle qui permet à l'étape 5
-de dire qu'un dépôt Lisos correspond à un essai déjà validé : le voyant du dépôt passe alors au vert. La
-durée n'entre pas dans l'empreinte, puisque l'essai court sert justement à valider le modèle complet.
+Un essai, un calcul complet et un dépôt Lisos faits avec les mêmes maillage, forçages, frottement, pas de
+temps et couches ont la même **empreinte du modèle** (dans le manifeste et le rapport). C'est elle qui
+relie le calcul complet de l'étape 5 à l'essai validé de l'étape 4. La durée et le pas des sorties n'entrent
+pas dans l'empreinte, puisque l'essai sert justement à valider le modèle complet.
 
-## Lancer et suivre un essai
+## Lancer et suivre un calcul (essai ou complet)
 
-Le bouton « Lancer l'essai » exécute `lancer.sh`, qui charge l'environnement TELEMAC du hub (configuration
+Les boutons « 2. Lancer l'essai » et « Lancer le calcul complet » exécutent `lancer.sh`, qui charge l'environnement TELEMAC du hub (configuration
 `gfortranHPC`) et lance `telemac3d.py --ncsize 4` en arrière-plan. Le calcul **continue** si le notebook
 ou le navigateur est fermé. L'avancement se lit dans `calcul.log` : il s'affiche tout seul sous les boutons
-(mis à jour toutes les 30 s), dans la section 6 du notebook, ou par `tail -f calcul.log` dans un terminal.
+(mis à jour toutes les 30 s), dans la liste en bas du notebook, ou par `tail -f calcul.log` dans un terminal.
 
-Un essai est **en erreur** seulement si son calcul ne tourne plus sans avoir écrit sa fin normale
+Un calcul est **en erreur** seulement si son calcul ne tourne plus sans avoir écrit sa fin normale
 (`CORRECT END OF RUN`), ou si le script Python de TELEMAC a planté (`Traceback`). Les mots « ERROR » ou
 « ARRET » seuls ne suffisent pas : la compilation du Fortran en écrit sans qu'il y ait d'erreur. En cas
 d'erreur, le notebook arrête tous les processus du calcul (`lancer.sh` les lance dans un groupe à part,
-`setsid`), garde une copie de `calcul.log` dans `exports/4_modelisation/echecs/` et supprime le dossier de
-l'essai (`chaine.nettoyer_echec`).
+`setsid`), garde une copie de `calcul.log` dans `exports/4_essai/echecs/` (ou `5_modelisation/echecs/`) et supprime
+le dossier du calcul (`chaine.nettoyer_echec`).
 
 ## Pousser un dépôt sur Lisos
 
@@ -90,6 +96,6 @@ résultats (`r2d_…`, `r3d_…`) sont ceux listés dans `.lisos.toml`.
 ## Limites
 
 - Hydrodynamique seule : pas de sédiments (GAIA), de qualité d'eau (WAQTEL) ni de vent.
-- Le navire à quai (pression sous la coque, version non hydrostatique) viendra avec `4.1_modelisation_navire`.
+- Le navire à quai (pression sous la coque, version non hydrostatique) viendra avec l'étape 6.
 
 Félix Besançon

@@ -1,7 +1,7 @@
 /---------------------------------------------------------------------
 / $TITRE
 / Garonne numerique - TELEMAC-3D v8p2 - hydrodynamique seule (sans GAIA, WAQTEL ni traceurs)
-/ Genere le $GENERE_LE par 4_modelisation (gabarit gabarits/t3d.cas, version $VERSION_GABARIT)
+/ Genere le $GENERE_LE par Garonne numerique (etape 4 ou 5) (gabarit gabarits/t3d.cas, version $VERSION_GABARIT)
 / Maillage $MAILLAGE_ID ; forcages $FORCAGES_ID
 / Forcage : cotes et courants (U, V sur les plans) aux sections ouvertes, noeud par noeud,
 / tires de Gironde XL 3D recale sur le SHOM (fichier binaire de bord), conditions de Thompson

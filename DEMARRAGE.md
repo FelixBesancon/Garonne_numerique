@@ -98,7 +98,7 @@ notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer o
 │   │   └── simulations/       les simulations de Gironde XL de chaque période (étape 7)
 │   └── shom/                  observations SHOM téléchargées par le notebook 3 (rien à faire)
 └── exports/                   ce que produisent les notebooks, un dossier par étape
-    ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/  4_modelisation/  5_validation/
+    ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/  4_essai/  5_modelisation/
 ```
 
 Pour créer tous ces dossiers d'un coup (sinon, les notebooks les créent eux-mêmes) :
@@ -230,16 +230,16 @@ code s'exécute quand même. Pour le voir, cliquer sur la barre bleue à gauche 
 | 1 | `1_bathymetrie/1_fond_a_date.ipynb` | pour chaque date étudiée | le fond de l'estuaire à cette date (fichier `.xyz`) |
 | 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
 | 3 | `3_forcages/3_forcages.ipynb` | pour chaque période étudiée | la marée et les courants aux limites, recalés sur le SHOM |
-| 4 | `4_modelisation/4_modelisation.ipynb` | pour chaque modèle | un essai lancé sur le hub, puis un dépôt pour Lisos |
-| 5 | `5_validation/5_validation.ipynb` | après chaque essai | la comparaison de l'essai avec les marégraphes du SHOM, un verdict, et l'envoi vers Tension d'amarres |
+| 4 | `4_essai/4_essai.ipynb` | pour chaque nouveau modèle | un essai court sur le hub, comparé aux marégraphes du SHOM, avec un verdict |
+| 5 | `5_modelisation/5_modelisation.ipynb` | après un essai validé | le calcul complet (sur le hub ou en dépôt Lisos), sa validation, et l'envoi vers Tension d'amarres |
 
 Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit comment vérifier le résultat et
 quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
 s'arrête dès la préparation avec un message qui dit quoi faire.
 
-**Pour une étude au poste avec Tension d'amarres** : essai court (la chauffe puis une demi-marée, environ 20 min à Ambès) et validation pour
-vérifier le modèle ; si le verdict est favorable, calcul complet de la période (étape 4), validation, puis
-**« Envoyer vers Tension d'amarres »** (étape 5). Les fichiers vont dans `~/data/echanges/simulations/`,
+**Pour une étude au poste avec Tension d'amarres** : forçages avec l'objectif « Tension d'amarres »
+(étape 3) ; essai et validation (étape 4, environ 10 min de calcul à Ambès) ; si le verdict est favorable,
+calcul complet de la période sur le hub, validation, puis **« Envoyer vers Tension d'amarres »** (étape 5). Les fichiers vont dans `~/data/echanges/simulations/`,
 où Tension d'amarres les lit. Détail : [docs/echanges.md](docs/echanges.md).
 
 Les notebooks du dossier `1_bathymetrie/etudes/` sont des **études ponctuelles** d'un réglage : ils ne
@@ -256,8 +256,9 @@ Tous les résultats sont rangés hors du projet, dans `~/data/garonne_numerique/
 ├── 1_bathymetrie/    un dossier par fond (date, sources, identifiant)
 ├── 2_maillage/       un dossier par maillage (zone, préréglage, identifiant)
 ├── 3_forcages/       un dossier par forçage (zone, date, identifiant)
-├── 4_modelisation/   essais/ (essais sur le hub, avec calcul.log et les résultats) et lisos/ (dépôts)
-└── 5_validation/     un dossier par validation (rapport.html unique, verdict)
+├── 4_essai/          essais/ (allégés après validation) et validations/ (rapport.html unique, verdict)
+└── 5_modelisation/   calculs/ (calculs complets sur le hub, avec leurs résultats), lisos/ (dépôts)
+                      et validations/
 ```
 
 Dans chaque dossier de résultat :

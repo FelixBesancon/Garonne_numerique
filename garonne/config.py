@@ -12,7 +12,7 @@ Organisation des données (11/12/2026) : un seul dossier, deux parties.
     │   ├── gironde_xl/simulations/        gir2d / gir3d de chaque période (étape 3)
     │   └── shom/                          observations SHOM téléchargées
     └── exports/                           ce que produisent les notebooks, un dossier par étape
-        ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/  4_modelisation/  5_validation/
+        ├── 0_socle/  1_bathymetrie/  2_maillage/  3_forcages/  4_essai/  5_modelisation/
 
 Variables reconnues (toutes facultatives : seule GARONNE_DONNEES sert d'habitude, les autres
 permettent de mettre un dossier ailleurs) :
@@ -43,9 +43,11 @@ ETAPES = {
     "fonds": "exports/1_bathymetrie",
     "maillages": "exports/2_maillage",
     "forcages": "exports/3_forcages",
-    "essais": "exports/4_modelisation/essais",
-    "lisos": "exports/4_modelisation/lisos",
-    "validations": "exports/5_validation",
+    "essais": "exports/4_essai/essais",                    # essais courts sur le hub (allégés une fois validés)
+    "validations_essais": "exports/4_essai/validations",   # validations des essais
+    "calculs": "exports/5_modelisation/calculs",           # calculs complets sur le hub
+    "lisos": "exports/5_modelisation/lisos",               # dépôts Lisos
+    "validations": "exports/5_modelisation/validations",   # validations des calculs complets
 }
 
 # Dossiers des entrées : ce qu'on dépose (ou que le projet télécharge), jamais modifié par les calculs

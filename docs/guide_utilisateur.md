@@ -157,7 +157,11 @@ une **simulation de Gironde XL qui couvre la période** (fichiers 2D et 3D) dans
 `~/data/garonne_numerique/entrees/gironde_xl/simulations/` : voir `DEMARRAGE.md`, étape 7.
 
 1. *Run → Run All Cells* : la préparation liste les simulations déposées et la période fiable de chacune.
-2. Dans le formulaire (section 4), choisir le **maillage**, la **simulation**, le **début** de la période
+2. Dans le formulaire (section 4), choisir d'abord l'**objectif** : « Étude libre », ou « Tension
+   d'amarres » si les résultats doivent y être envoyés. Ce dernier fixe les choix dont Tension d'amarres a
+   besoin (recalage pleines et basses mers avec la forme du SHOM, période de 24 h au moins qui commence
+   après la première basse mer observée, maillage de zone) ; il ne fixe pas le choix entre le hub et
+   Lisos, qui se fait à l'étape 5. Puis le **maillage**, la **simulation**, le **début** de la période
    d'intérêt (jour et heure, en UTC) et sa **durée**.
 3. Garder le recalage par défaut (pleines et basses mers séparées, au marégraphe le plus proche). Pour une
    période sans observation SHOM (prévision), cocher **« Saisir les écarts »** : au Marquis, les valeurs
@@ -172,40 +176,49 @@ pleines et basses mers, l'écart restant au SHOM, les vitesses imposées, les d�
 **Pour aller plus loin** : méthode, recalage, et pourquoi Gironde XL est indispensable (et comment il
 s'alimente lui-même) dans [forcages.md](forcages.md).
 
-## Étape 4 : modélisation (`4_modelisation/4_modelisation.ipynb`)
+## Étape 4 : essai (`4_essai/4_essai.ipynb`)
 
-Assemble un maillage et des forçages faits pour lui en un modèle TELEMAC-3D.
+Assemble un maillage et des forçages faits pour lui en un modèle TELEMAC-3D, le fait tourner sur une courte
+durée, puis le compare aux marégraphes du SHOM.
 
 1. *Run → Run All Cells*.
 2. Dans le formulaire (section 4), choisir le **maillage** et les **forçages**. Garder le frottement et le
-   pas de calcul proposés ; régler le **pas des sorties** (10 min par défaut). Le temps de calcul estimé
-   de l'essai court et du calcul complet s'affiche dessous.
-3. **« Préparer le modèle »** : contrôles et fichier de calcul. Rien n'est écrit.
-4. Puis **« Lancer l'essai court »** (à faire d'abord), **« Lancer le calcul complet »** ou **« Préparer le
-   dépôt Lisos »**. Le dossier est écrit à ce moment ; l'avancement d'un calcul s'affiche tout seul, et le
-   calcul continue si le notebook est fermé. Pour un dépôt Lisos : les commandes GitLab sont dans le
-   rapport.
+   pas de calcul proposés ; régler le **pas des sorties** (10 min par défaut). La **durée de l'essai** est
+   proposée pour couvrir la chauffe, puis la première pleine mer et la première basse mer de la période
+   (plus 2 h) ; on peut l'allonger. Le temps de calcul estimé s'affiche dessous.
+3. **« 1. Préparer l'essai »** : contrôles et fichier de calcul. Rien n'est écrit.
+4. **« 2. Lancer l'essai »** : le dossier est écrit, le calcul part sur le hub ; une barre d'avancement se
+   met à jour toute seule, et le calcul continue si le notebook est fermé. En cas d'erreur de TELEMAC, le
+   calcul est arrêté et le dossier supprimé (journal gardé dans `exports/4_essai/echecs/`).
+5. À la fin du calcul, section 5 : **« ↻ Actualiser »**, choisir l'essai, **« Calculer la validation »**,
+   puis **« Exporter cette validation »**. L'essai est alors **allégé** : on ne garde que son rapport, son
+   manifeste, son fichier de calcul et son journal.
 
-**Ce que vérifient les contrôles** : les forçages viennent bien de ce maillage, le fichier de bord
-correspond aux sections, aux plans et à la durée, les mots-clés sont connus de TELEMAC. Le voyant d'un
-dépôt Lisos reste orange tant qu'un essai identique n'a pas été validé à l'étape 5.
+**Le verdict** : 🟢 favorable (tous les seuils respectés), 🟠 à revoir (le rapport dit lequel est dépassé,
+ou qu'il manque une pleine ou une basse mer), ⚪ non évaluable (pas d'observation SHOM). Un verdict
+favorable ouvre le calcul complet du **même modèle** à l'étape 5.
 
-**Pour aller plus loin** : [modelisation.md](modelisation.md).
+**Pour aller plus loin** : [modelisation.md](modelisation.md) et [validation.md](validation.md).
 
-## Étape 5 : validation (`5_validation/5_validation.ipynb`)
+## Étape 5 : modélisation (`5_modelisation/5_modelisation.ipynb`)
 
-Compare un essai terminé aux marégraphes du SHOM compris dans le domaine, et rend un verdict.
+Le calcul complet d'un modèle essayé à l'étape 4, puis sa validation et, si besoin, l'envoi vers Tension
+d'amarres.
 
-1. *Run → Run All Cells* : la préparation liste les essais qui ont des résultats.
-2. Dans le formulaire (section 4), choisir l'**essai**. Garder « Comparer aussi Gironde XL brut » et les
-   seuils proposés.
-3. **« Calculer l'aperçu »** : verdict, tableau des indicateurs et figures. Rien n'est écrit.
-4. **« Exporter cette validation »**, puis ouvrir le **📊 Rapport** (une page unique, à envoyer telle quelle).
+1. *Run → Run All Cells*.
+2. Choisir le **maillage**, les **forçages**, et **le même frottement et le même pas de calcul que
+   l'essai**. Le voyant « Essai validé » dit si ce modèle a un essai validé : 🟢 favorable, 🟠 à revoir,
+   🔴 aucun. Sans essai, on peut cocher **« Modèle déjà éprouvé : calculer sans essai validé »** (par
+   exemple, le même modèle sur les mêmes données qu'un calcul passé) ; c'est noté en orange dans les
+   contrôles et dans le manifeste.
+3. **« 1. Préparer le modèle »**, puis **« Lancer le calcul complet »** (sur le hub, avec la barre
+   d'avancement) ou **« Préparer le dépôt Lisos »** (archive .zip cochée d'office, pour la télécharger ;
+   les commandes GitLab sont dans le rapport).
+4. À la fin d'un calcul sur le hub, section 5 : **« ↻ Actualiser »**, choisir le calcul, **« Calculer la
+   validation »**, **« Exporter cette validation »**, puis, pour des forçages faits avec l'objectif
+   « Tension d'amarres » (🎯), **« Envoyer vers Tension d'amarres »**.
 
-**Le verdict** : 🟢 favorable (tous les seuils respectés), 🟠 à revoir (le rapport dit lequel est
-dépassé), ⚪ non évaluable (pas d'observation SHOM). Un verdict favorable rend vert le dépôt Lisos fait
-avec le même modèle, à l'étape 4.
-
-**Pour aller plus loin** : [validation.md](validation.md).
+**Pour aller plus loin** : [modelisation.md](modelisation.md), [validation.md](validation.md),
+[echanges.md](echanges.md).
 
 Félix Besançon
