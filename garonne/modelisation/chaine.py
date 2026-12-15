@@ -38,7 +38,7 @@ from garonne.telemac import frontieres as cli
 from garonne.telemac import selafin
 from garonne.telemac.selafin import Selafin
 
-VERSION_GABARIT = "1"
+VERSION_GABARIT = "2"
 GABARIT = config.RACINE_PROJET / "gabarits" / "t3d.cas"
 USER_FORTRAN = config.RACINE_PROJET / "gabarits" / "user_fortran"
 MODES = {"essai": "Essai sur le hub", "complet": "Calcul complet sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
@@ -206,6 +206,8 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
         ZEROS=";".join(["0."] * n), DEUX=";".join(["2"] * n), KS_MM=f"{ks_mm:g}", KS_M=_nombre(ks_mm / 1000),
         CORIOLIS=f"{coriolis(zone['centre_x'], zone['centre_y']):.8f}",
     )
+    meteo = fm.get("meteo")
+    valeurs.update(ATMOSPHERE=bloc_atmosphere(meteo), VARIABLES_2D="U,V,H,S,B,X,Y,P" if meteo else "U,V,H,S,B")
     cas = Template(GABARIT.read_text(encoding="utf-8")).substitute(valeurs)
     reglages = dict(mode=mode, duree_h=duree_h, ks_mm=ks_mm, pas_s=pas_s, sortie_min=sortie_min, couches=couches,
                     nb_pas=nb_pas, sans_essai=bool(sans_essai and mode != "essai"),
@@ -215,6 +217,23 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
     res = Resultat(mode, maillage, forcages, reglages, cas, f"t3d_{zone['id']}.cas", resultats)
     res.controles = controler(res)
     return res
+
+
+def bloc_atmosphere(meteo: dict | None) -> str:
+    """Mots-clés du vent et de la pression, comme Gironde XL (fichier texte, vent uniforme variable dans le temps)."""
+    if not meteo:
+        return ("/ Forcages atmospheriques : aucun (forcages faits sans vent)\n"
+                "WIND                        = NO\n"
+                "AIR PRESSURE                = NO")
+    return ("/ Forcages atmospheriques : vent et pression de Gironde XL, uniformes, au pas du bord (comme Gironde XL)\n"
+            f"ASCII ATMOSPHERIC DATA FILE = '{meteo.get('fichier', 'meteo.dat')}'\n"
+            "WIND                        = YES\n"
+            "OPTION FOR WIND             = 2\n"
+            "COEFFICIENT OF WIND INFLUENCE = 1.0\n"
+            "COEFFICIENT OF WIND INFLUENCE VARYING WITH WIND SPEED = YES\n"
+            "THRESHOLD DEPTH FOR WIND    = 1.\n"
+            "AIR PRESSURE                = YES\n"
+            "VALUE OF ATMOSPHERIC PRESSURE = 101300.")
 
 
 # ---------------------------------------------------------------- contrôles
@@ -288,6 +307,21 @@ def controler(res: Resultat) -> list[Controle]:
                           f"{chauffe:.1f} h entre le départ ("
                           f"{'basse mer' if fm.get('etale_depart') == 'BM' else 'pleine mer'}) et le début de la "
                           f"période d'intérêt"))
+    # Vent et pression : fichier des forçages, qui doit couvrir la durée simulée
+    meteo = fm.get("meteo")
+    if not meteo:
+        liste.append(Controle("Vent et pression", OK, "sans vent (forçages faits sans vent)"))
+    else:
+        try:
+            lignes = [l.split() for l in res.forcages.chemin(meteo["fichier"]).read_text().splitlines()
+                      if l and l[0].isdigit()]
+            fin_h = float(lignes[-1][0]) / 3600
+            ok = fin_h >= r["duree_h"] - 1e-6
+            liste.append(Controle("Vent et pression", OK if ok else BLOQUANT,
+                                  f"{meteo['fichier']} : {len(lignes)} pas, couvre {fin_h:.1f} h pour {r['duree_h']:g} h "
+                                  f"simulées ; vent jusqu'à {meteo.get('vent_max_ms', 0):.1f} m/s"))
+        except Exception as erreur:
+            liste.append(Controle("Vent et pression", BLOQUANT, f"{meteo.get('fichier')} illisible : {erreur}"))
     # Caractères du fichier de calcul (Lisos réécrit le fichier : on reste en ASCII)
     non_ascii = sorted({c for c in res.cas if ord(c) > 127})
     liste.append(Controle("Caractères du fichier de calcul", ATTENTION if non_ascii else OK,
@@ -363,6 +397,7 @@ def _lancer_sh(res: Resultat) -> str:
 def _readme_lisos(res: Resultat) -> str:
     z = res.maillage.manifeste["reglages"]["zone"]
     r = res.reglages
+    vent = " ; `meteo.dat` : vent et pression de Gironde XL" if res.forcages.manifeste.get("meteo") else " ; sans vent"
     return f"""# {z['nom']} : modèle TELEMAC-3D
 
 Dépôt généré par Garonne numérique (étape 5) le {datetime.now():%d/%m/%Y}, pour la plateforme Lisos.
@@ -371,7 +406,7 @@ Dépôt généré par Garonne numérique (étape 5) le {datetime.now():%d/%m/%Y}
 |---|---|
 | Fichier de calcul | `{res.nom_cas}` (réglage « Steering File » de l'étude Lisos) |
 | Maillage | `geometrie.slf`, `conditions.cli` ({res.maillage.manifeste['noeuds']} nœuds, {r['couches']} plans) |
-| Forçages | `bord.slf` : cotes et courants aux sections ouvertes (Gironde XL recalé sur le SHOM) |
+| Forçages | `bord.slf` : cotes et courants aux sections ouvertes (Gironde XL recalé sur le SHOM){vent} |
 | Départ | {pd.Timestamp(r['depart_utc']):%d/%m/%Y %H:%M} UTC, {r['duree_h']:g} h, pas de {r['pas_s']:g} s |
 | Frottement | Nikuradse, ks = {r['ks_mm']:g} mm |
 | Résultats | `{res.resultats[0]}`, `{res.resultats[1]}` (sorties toutes les {res.reglages.get('sortie_min', SORTIE_MIN):g} min) |
@@ -398,11 +433,16 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     shutil.copy(res.maillage.chemin("geometrie.slf"), d / "geometrie.slf")
     shutil.copy(res.maillage.chemin("conditions.cli"), d / "conditions.cli")
     shutil.copy(res.forcages.chemin("bord.slf"), d / "bord.slf")
+    meteo = res.forcages.manifeste.get("meteo")
+    if meteo:
+        shutil.copy(res.forcages.chemin(meteo["fichier"]), d / meteo["fichier"])
     for slf in ("geometrie.slf", "bord.slf"):              # titres sans accents (exports antérieurs) : voir
         selafin.rendre_ascii(d / slf)                       # selafin.ascii_telemac
     shutil.copytree(USER_FORTRAN, d / "user_fortran", dirs_exist_ok=True)
     fichiers = {"cas": res.nom_cas, "geometrie": "geometrie.slf", "cli": "conditions.cli", "bord": "bord.slf",
                 "fortran": "user_fortran/user_mesh_transf.f", "rapport": exports.RAPPORT}
+    if meteo:
+        fichiers["meteo"] = meteo["fichier"]
     if res.mode in SUR_LE_HUB:
         lanceur = d / "lancer.sh"
         lanceur.write_text(_lancer_sh(res), encoding="utf-8")

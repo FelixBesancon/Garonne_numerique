@@ -147,6 +147,33 @@ def serie_surface(fichier_2d: str, debut: pd.Timestamp, x: float, y: float) -> p
     return pd.Series(valeurs, index=_temps(s, debut), name="parent")
 
 
+NOMS_METEO = {"vent_x": ("WIND ALONG X", "VENT X"), "vent_y": ("WIND ALONG Y", "VENT Y"),
+              "pression": ("AIR PRESSURE", "PRESSION ATMOSPH")}
+
+
+@lru_cache(maxsize=8)
+def serie_meteo(fichier_2d: str, debut: pd.Timestamp, x: float, y: float) -> pd.DataFrame | None:
+    """Vent (composantes x, y en m/s, vers où il souffle) et pression de l'air (Pa) du parent en un point, au pas du
+    fichier. None si le fichier n'a pas de vent. Dans Gironde XL, le vent est le même partout (un seul point
+    Open-Meteo, fichier texte du modèle) : le point choisi ne change donc rien, sauf pour un autre parent."""
+    s = Selafin.ouvrir(fichier_2d)
+    trouves = {}
+    for cle, noms in NOMS_METEO.items():
+        for v in s.variables:
+            if v.upper().startswith(noms):
+                trouves[cle] = v
+                break
+    if "vent_x" not in trouves or "vent_y" not in trouves:
+        return None
+    interp = _Interpolateur(s, [x], [y])
+    lignes = {cle: [float(interp(s.lire(nom, k)[:s.npoin2])[0]) for k in range(len(s.temps))]
+              for cle, nom in trouves.items()}
+    df = pd.DataFrame(lignes, index=_temps(s, debut))
+    if "pression" in df and df.pression.median() < 2000:          # en hPa (mbar) : passer en Pa
+        df["pression"] *= 100
+    return df
+
+
 def champs_bord(sim: Simulation, x, y) -> dict:
     """Cote des plans, U et V du parent aux points (x, y) : tableaux (pas, plans, points)."""
     s = Selafin.ouvrir(sim.fichier_3d)

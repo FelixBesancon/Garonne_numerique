@@ -181,6 +181,24 @@ Méthode du modèle Ambès v3.1, rendue générique :
 | Débit de chaque section | facteur sur les vitesses en butée (0,3 ou 3) plus de 10 % du temps | |
 | Cote initiale | (information) | |
 
+## Vent et pression
+
+Gironde XL est forcé par le vent et la pression d'**un seul point Open-Meteo** (-0,8° E, 45,4° N), pour tout
+l'estuaire : son fichier 2D contient donc un vent uniforme (`WIND ALONG X`, `WIND ALONG Y`, `AIR PRESSURE`,
+cette dernière en hPa malgré l'unité annoncée). La case « Vent et pression de Gironde XL » (cochée par
+défaut) reprend ces valeurs au centre de la zone et écrit `meteo.dat`, au même format que le fichier de
+Gironde XL : temps (s depuis le départ), vitesse (m/s), direction d'où vient le vent (degrés, 0 = du nord),
+pression (mbar).
+
+Le vent est pris **à l'heure réelle** : le recalage décale la marée de Gironde XL pour coller au SHOM, pas la
+météo. Avant le début du fichier de Gironde XL (chauffe sur la marée recopiée), la première valeur est
+gardée. Aux étapes 4 et 5, le fichier de calcul active alors le vent comme Gironde XL (`WIND = YES`,
+`OPTION FOR WIND = 2`, coefficient variable avec la vitesse, `AIR PRESSURE = YES`) et les résultats 2D
+contiennent le vent et la pression (`X`, `Y`, `P`), utiles pour les efforts de vent dans Tension d'amarres.
+
+Un vent variable d'un point à l'autre (grille Open-Meteo, fichier atmosphérique binaire) n'aurait de sens que
+pour l'estuaire complet : il n'est pas fait.
+
 ## Ce que contient un export
 
 ```

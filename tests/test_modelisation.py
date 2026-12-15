@@ -105,7 +105,8 @@ def test_dictionnaire(entrees, tmp_path):
     m, f, racine = entrees
     dico = racine / "telemac" / "sources" / "telemac3d" / "telemac3d.dico"
     dico.parent.mkdir(parents=True)
-    connus = mod.mots_cles(mod.GABARIT.read_text().replace("$", ""))
+    connus = mod.mots_cles(mod.GABARIT.read_text().replace("$", "") + mod.bloc_atmosphere(None)
+                           + mod.bloc_atmosphere({"fichier": "meteo.dat"}))
     dico.write_text("".join(f"NOM = 'FR{k}'\nNOM1 = '{c}'\n" for k, c in enumerate(connus)), encoding="latin-1")
     assert mod.fichier_dictionnaire() == dico
     res = mod.calculer(m, f, "essai", duree_h=9)
@@ -210,3 +211,25 @@ def test_suivi_sans_fausse_erreur(entrees):
     assert mod.suivi(d)["etat"] == "erreur"
     (d / "calcul.log").write_text("ITERATION 6480\nCORRECT END OF RUN\n")
     assert mod.suivi(d)["etat"] == "terminé"
+
+
+def test_vent_dans_le_modele(entrees):
+    """Forçages avec meteo.dat : le fichier est copié et le fichier de calcul active vent et pression ; il doit
+    couvrir la durée simulée."""
+    import json
+    m, f, _ = entrees
+    duree = float(f.manifeste["duree_calcul_h"])
+    lignes = ["# test", "T WINDS WINDD PATM", "s m/s deg mbar"] + [f"{t} 5.0 270.0 1013.0" for t in range(0, int(duree * 3600) + 1, 600)]
+    f.chemin("meteo.dat").write_text("\n".join(lignes) + "\n")
+    f.manifeste["meteo"] = {"fichier": "meteo.dat", "source": "Gironde XL", "vent_max_ms": 5.0, "pression": True}
+    f.ecrire_manifeste()
+    res = mod.calculer(m, f, "essai", duree_h=9)
+    assert "WIND                        = YES" in res.cas and "ASCII ATMOSPHERIC DATA FILE = 'meteo.dat'" in res.cas
+    assert "U,V,H,S,B,X,Y,P" in res.cas
+    assert ctl.exportable(res.controles), ctl.texte(res.controles)
+    res = mod.exporter(res)
+    assert (res.dossier / "meteo.dat").exists()
+    # un fichier trop court bloque
+    f.chemin("meteo.dat").write_text("\n".join(lignes[:6]) + "\n")
+    res = mod.calculer(m, f, "essai", duree_h=9)
+    assert not ctl.exportable(res.controles) and "meteo.dat" in ctl.texte(res.controles)
