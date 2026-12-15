@@ -278,6 +278,9 @@ def test_basse_mer_plate_ne_fixe_pas_l_heure():
     avances_bm = (bm.heure_reelle - bm.heure).dt.total_seconds() / 60
     assert avances_bm.iloc[:-1].between(83, 93).all(), avances_bm.tolist()     # la dernière n'a qu'un voisin
     assert d.dt_parent.max() < fch_deformation_max() and d.dt_parent.min() > 1 / fch_deformation_max()
+    # l'horloge des niveaux, elle, garde l'heure observée de la basse mer
+    avances_niveau = (bm.heure_niveau - bm.heure).dt.total_seconds() / 60
+    assert avances_niveau.round().eq(141).all(), avances_niveau.tolist()
     pm = d.extrema_reels[d.extrema_reels.type == "PM"]
     assert ((pm.heure_reelle - pm.heure).dt.total_seconds() / 60).round().eq(103).all()   # la PM garde son heure
 
@@ -313,6 +316,33 @@ def test_correction_de_forme(donnees, monkeypatch):
     assert rmse[True] < 0.3 * rmse[False], rmse
     assert vitesses[True] == pytest.approx(vitesses[False], rel=0.01)       # la hauteur d'eau change à peine
     assert "correction de forme" in next(c.detail for c in res.controles if c.nom == "Recalage SHOM")
+
+
+def test_basses_mers_justes_avec_deux_horloges(donnees, monkeypatch):
+    """Basse mer tardive et pointue (comme au Marquis), descente longue : la cote imposée retrouve la cote et
+    l'heure des basses mers du SHOM (règles métier du contrôle « Basses mers »), sans gonfler les vitesses."""
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+
+    def obs(site, debut, fin):
+        idx = pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")
+        th = (idx - JOUR).total_seconds().to_numpy() / 3600
+        phase = 2 * np.pi * (th - 115 / 60 - 2.0) / PERIODE_H
+        retard = pd.to_timedelta(50 * np.clip(-np.cos(phase), 0, None) ** 4, unit="min")   # basse mer tardive
+        th2 = (idx - retard - JOUR).total_seconds().to_numpy() / 3600
+        phase2 = 2 * np.pi * (th2 - 115 / 60 - 2.0) / PERIODE_H
+        return pd.Series(shom_ign69(idx - retard).to_numpy() + 0.45 * np.cos(2 * phase2 + 1.2), index=idx) \
+            + maregraphes.MAREGRAPHES[site]["dzhref"]
+
+    res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs)
+    bm = next(c for c in res.controles if c.nom == "Basses mers")
+    assert bm.statut == ctl.OK, bm.detail
+    sans = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs,
+                        corriger_forme=False)
+    assert res.conditions.vitesse_max == pytest.approx(sans.conditions.vitesse_max, rel=0.02)
 
 
 def test_avis_chauffe():

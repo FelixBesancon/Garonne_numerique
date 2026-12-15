@@ -380,6 +380,36 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     return res
 
 
+BM_COTE_MAX_M = 0.05      # règle métier (souilles) : cote de basse mer imposée à moins de 5 cm du SHOM
+BM_HEURE_MAX_MIN = 20     # et à moins de 20 min (l'heure d'une basse mer plate est floue, au SHOM aussi)
+
+
+def controle_basses_mers(res: "Resultat", n: pd.DataFrame) -> Controle:
+    """Basses mers de la période observées par le SHOM : la cote imposée (minimum à ± 2 h) face au SHOM.
+    Pour une souille, c'est le moment où le clair sous quille est le plus faible."""
+    paires = res.recalage.paires
+    lignes = []
+    if paires is not None and len(paires):
+        for _, p in paires[paires.type == "BM"].iterrows():
+            if p.heure_SHOM < res.debut_interet or p.heure_SHOM > res.fin:
+                continue
+            fenetre = n.parent_recale[(n.index > p.heure_SHOM - pd.Timedelta(hours=2))
+                                      & (n.index < p.heure_SHOM + pd.Timedelta(hours=2))]
+            if len(fenetre):
+                lignes.append((fenetre.min() - p.niveau_SHOM,
+                               (fenetre.idxmin() - p.heure_SHOM).total_seconds() / 60))
+    if not lignes:
+        return Controle("Basses mers", OK, "aucune basse mer observée par le SHOM pendant la période")
+    cote = max(abs(c) for c, _ in lignes)
+    heure = max(abs(m) for _, m in lignes)
+    ok = cote <= BM_COTE_MAX_M and heure <= BM_HEURE_MAX_MIN
+    texte = (f"{len(lignes)} basse(s) mer(s) observée(s) : cote imposée à {cote * 100:.0f} cm au plus du SHOM "
+             f"(règle : {BM_COTE_MAX_M * 100:.0f} cm), heure à {heure:.0f} min au plus (règle : {BM_HEURE_MAX_MIN} min)")
+    if not ok:
+        texte += ". Pour une souille, vérifier le recalage (mode « Pleines et basses mers séparées », forme corrigée)"
+    return Controle("Basses mers", OK if ok else ATTENTION, texte)
+
+
 def chauffe_conseillee(zone: dict) -> tuple[float, float]:
     return CHAUFFE_CONSEILLEE_H["complet" if zone.get("type") == "complet" else "troncon"]
 
@@ -449,6 +479,7 @@ def controler(res: Resultat) -> list[Controle]:
                 "essayer le recalage « Pleines et basses mers séparées »" if rec.mode != "extrema" else
                 "vérifier que le marégraphe est proche de la zone et dans le même bras du fleuve"))
         liste.append(Controle("Écart au SHOM sur la période", ATTENTION if rmse > SEUIL_RMSE_M else OK, texte))
+        liste.append(controle_basses_mers(res, n))
     else:
         liste.append(Controle("Écart au SHOM sur la période", OK, "pas d'observation SHOM sur la période (prévision) : "
                                                                   "vérification à faire après coup dans 5_validation"))

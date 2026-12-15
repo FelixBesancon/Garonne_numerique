@@ -36,6 +36,7 @@ MODES = {"extrema": "Pleines et basses mers séparées",
 PAIRES_MIN = 2           # au moins 2 PM et 2 BM appariées pour estimer les écarts
 FORME_S = np.linspace(0, 1, 25)   # instants normalisés d'une demi-marée (0 : un extremum, 1 : le suivant)
 DEFORMATION_MAX = 1.3    # compression (ou étirement) du temps tolérée entre une basse mer et la mi-marée voisine
+TOLERANCE_PAIRE_MIN = 30  # un extremum du parent reprend la cote de sa paire SHOM (même heure à 30 min près)
 TOLERANCE_H = 4.0        # un extremum SHOM est apparié au plus proche extremum du parent de même type
 
 # Valeurs mesurées au Marquis le 09/09/2026 (5 PM et 5 BM), proposées quand le SHOM manque
@@ -194,7 +195,7 @@ def estimer(z_parent: pd.Series, z_shom_ign69: pd.Series, mode: str, maregraphe:
 
 def mesurer_forme(z_parent: pd.Series, obs: pd.Series, rec: Recalage):
     """Correction de forme : sur chaque demi-marée recalée couverte par le SHOM (entre deux extrema recalés,
-    à l'heure où la déformation du temps les place), écart entre la cote observée et la cote recalée, en fraction
+    à l'heure de l'horloge des niveaux), écart entre la cote observée et la cote recalée, en fraction
     du marnage, aux instants FORME_S. Moyenne pour la montée et pour la descente, lissée et raccordée aux extrema
     (_regulariser). Corrige ensuite la cote imposée : descente qui ralentit, basse mer tardive, remontée brusque,
     que Gironde XL (sorties horaires, maillage grossier) arrondit."""
@@ -202,7 +203,8 @@ def mesurer_forme(z_parent: pd.Series, obs: pd.Series, rec: Recalage):
     origine = pd.Timestamp("2000-01-01", tz="UTC")             # secondes depuis une origine commune (quelle que
     t_s = lambda idx: (pd.DatetimeIndex(idx).tz_convert("UTC") - origine).total_seconds().to_numpy()  # l'unité)
     grille = pd.date_range(obs.index[0].ceil("10min"), obs.index[-1].floor("10min"), freq="10min")
-    ext = deformer(z_parent, rec, grille).extrema_reels.sort_values("heure_reelle").reset_index(drop=True)
+    ext = deformer(z_parent, rec, grille).extrema_reels.sort_values("heure_niveau").reset_index(drop=True)
+    ext = ext.assign(heure_reelle=ext.heure_niveau)            # demi-marées de l'horloge des niveaux
     ecarts = {"montée": [], "descente": []}
     for i in range(len(ext) - 1):
         a, b = ext.iloc[i], ext.iloc[i + 1]
@@ -246,6 +248,37 @@ class Deformation:
     extrema_reels: pd.DataFrame    # PM et BM recalées au marégraphe (heure réelle, niveau visé)
 
 
+def _horloge(tau_h, te, lag, mi):
+    """Heure du parent (h) pour chaque heure réelle tau_h : repères aux extrema (te + lag) et aux mi-marées."""
+    tr = te + lag
+    noeuds_p, noeuds_r = te, tr
+    if mi:
+        p_ = np.concatenate([te, [v[0] for v in mi.values()]])
+        r_ = np.concatenate([tr, [v[0] + v[1] for v in mi.values()]])
+        ordre = np.argsort(p_)
+        if np.all(np.diff(r_[ordre]) > 0):                     # la déformation doit rester croissante
+            noeuds_p, noeuds_r = p_[ordre], r_[ordre]
+    t_h = np.interp(tau_h, noeuds_r, noeuds_p, left=np.nan, right=np.nan)
+    t_h = np.where(tau_h < tr[0], tau_h - lag[0], t_h)       # hors des extrema : décalage du plus proche
+    t_h = np.where(tau_h > tr[-1], tau_h - lag[-1], t_h)
+    return t_h, tr
+
+
+def _cotes_par_maree(ext: pd.DataFrame, paires: pd.DataFrame, Ze: np.ndarray) -> np.ndarray:
+    """Cote de chaque pleine et basse mer, marée par marée, là où le SHOM l'a observée : l'heure d'une basse mer
+    plate est floue, mais sa cote est nette. Ailleurs (prévision, bords de période), la cote moyenne recalée."""
+    Ze = Ze.copy()
+    if paires is None or not len(paires):
+        return Ze
+    hp = pd.DatetimeIndex(paires.heure_parent)
+    for k, (heure, typ) in enumerate(zip(ext.heure, ext.type)):
+        ecart = np.abs((hp - heure).total_seconds()) / 60
+        j = int(np.argmin(ecart))
+        if ecart[j] <= TOLERANCE_PAIRE_MIN and paires.type.iloc[j] == typ:
+            Ze[k] = paires.niveau_SHOM.iloc[j]
+    return Ze
+
+
 def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Deformation:
     """Construit la déformation du temps et la correction de niveau (série du parent au marégraphe)."""
     zp = lisser_minute(z_parent)
@@ -260,58 +293,54 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
     if rec.mode == "extrema":
         lag = np.where(types == "PM", rec.avance_PM, rec.avance_BM) / 60
         Ze = ze - np.where(types == "PM", rec.dz_PM, rec.dz_BM)
+        Ze = _cotes_par_maree(ext, rec.paires, Ze)
     else:
         lag = np.full(len(te), rec.avance_moyenne / 60)
         Ze = rec.a * ze + rec.b
-    tr = te + lag                                              # heures réelles des extrema
-    noeuds_p, noeuds_r = te, tr                                # repères de la déformation du temps
+
+    # Deux horloges. Celle des NIVEAUX suit toutes les heures observées (pleines et basses mers, mi-marées) : la
+    # cote imposée a la forme et le calendrier du SHOM, basse mer tardive comprise. Celle des COURANTS (débits,
+    # vitesses, lus dans Gironde XL) est la même, sauf aux basses mers longues et plates dont l'heure comprimerait
+    # la montée (vitesses gonflées) : là, elle suit les mi-marées voisines. Les deux ne diffèrent qu'autour de
+    # ces basses mers ; dans un estuaire, renverse du courant et basse mer ne coïncident d'ailleurs pas.
+    mi = {}                                                   # mi[k] : (heure parent, avance) du passage k → k+1
     if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None:
-        # Repères à mi-marée : Gironde XL n'a pas la même forme de marée que l'observation ; caler seulement
-        # les étales laisse la montée et la descente en retard (30 à 40 min à Ambès).
-        mp, mr, mi = [], [], {}                         # mi[k] : (heure parent, avance) du passage k → k+1
         for k in range(len(te) - 1):
             t = passage(zp, ext.heure.iloc[k], ext.heure.iloc[k + 1], 0.5 * (ze[k] + ze[k + 1]))
             if t is not None:
                 avance = rec.avance_montee if ze[k + 1] > ze[k] else rec.avance_descente
                 mi[k] = (h([t])[0], avance / 60)
-                mp.append(h([t])[0])
-                mr.append(h([t])[0] + avance / 60)
-        # La basse mer est longue et plate (à Ambès, dans Gironde XL comme au SHOM) : son heure est mal définie.
-        # Si caler son heure obligeait à comprimer ou étirer le temps de plus de DEFORMATION_MAX entre elle et une
-        # mi-marée voisine (la montée deviendrait trop rapide : débits et vitesses gonflés), elle ne fixe plus
-        # l'heure : son avance est la moyenne des mi-marées voisines. Elle garde son rôle pour la cote.
-        for j in range(len(te)):
-            voisins = [mi[k] for k in (j - 1, j) if k in mi]
-            if types[j] != "BM" or not voisins:
-                continue
-            rapports = [abs(te[j] - tm) / max(abs((te[j] + lag[j]) - (tm + am)), 1e-6) for tm, am in voisins]
-            if max(max(rapports), 1 / min(rapports)) > DEFORMATION_MAX:
-                lag[j] = np.mean([am for _, am in voisins])
-        tr = te + lag
-        if mp:
-            p_ = np.concatenate([te, mp])
-            r_ = np.concatenate([tr, mr])
-            ordre = np.argsort(p_)
-            if np.all(np.diff(r_[ordre]) > 0):                 # la déformation doit rester croissante
-                noeuds_p, noeuds_r = p_[ordre], r_[ordre]
-    t_h = np.interp(tau_h, noeuds_r, noeuds_p, left=np.nan, right=np.nan)
-    t_h = np.where(tau_h < tr[0], tau_h - lag[0], t_h)       # hors des extrema : décalage du plus proche
-    t_h = np.where(tau_h > tr[-1], tau_h - lag[-1], t_h)
-    dt = np.gradient(t_h, tau_h) if len(tau_h) > 1 else np.ones(1)
-    z_t = PchipInterpolator(h(zp.index), zp.to_numpy(), extrapolate=True)(t_h)
-    k = np.clip(np.searchsorted(te, t_h) - 1, 0, len(te) - 2)
-    f = np.clip((z_t - ze[k]) / np.where(ze[k + 1] != ze[k], ze[k + 1] - ze[k], 1), 0, 1)
+    lag_c = lag.copy()
+    for j in range(len(te)):
+        voisins = [mi[k] for k in (j - 1, j) if k in mi]
+        if types[j] != "BM" or not voisins:
+            continue
+        rapports = [abs(te[j] - tm) / max(abs((te[j] + lag[j]) - (tm + am)), 1e-6) for tm, am in voisins]
+        if max(max(rapports), 1 / min(rapports)) > DEFORMATION_MAX:
+            lag_c[j] = np.mean([am for _, am in voisins])
+    t_c, tr_c = _horloge(tau_h, te, lag_c, mi)                 # courants
+    t_n, tr_n = _horloge(tau_h, te, lag, mi)                   # niveaux
+    dt = np.gradient(t_c, tau_h) if len(tau_h) > 1 else np.ones(1)
+    interp = PchipInterpolator(h(zp.index), zp.to_numpy(), extrapolate=True)
+    z_c, z_n = interp(t_c), interp(t_n)
+    # cote visée, sur l'horloge des niveaux
+    k = np.clip(np.searchsorted(te, t_n) - 1, 0, len(te) - 2)
+    f = np.clip((z_n - ze[k]) / np.where(ze[k + 1] != ze[k], ze[k + 1] - ze[k], 1), 0, 1)
     vise = Ze[k] + f * (Ze[k + 1] - Ze[k])
     if rec.mode == "extrema" and rec.forme_montee is not None and rec.forme_descente is not None:
-        # Correction de forme : sur la cote seulement (le temps, donc débits et vitesses, n'est pas touché)
-        # demi-marées telles que la déformation du temps les place (même heure de basse mer que le temps)
-        j = np.searchsorted(tr, tau_h) - 1
-        dedans = (j >= 0) & (j < len(tr) - 1)
-        j = np.clip(j, 0, len(tr) - 2)
-        s_ = (tau_h - tr[j]) / (tr[j + 1] - tr[j])
+        # Correction de forme, sur les demi-marées de l'horloge des niveaux (cote seulement)
+        j = np.searchsorted(tr_n, tau_h) - 1
+        dedans = (j >= 0) & (j < len(tr_n) - 1)
+        j = np.clip(j, 0, len(tr_n) - 2)
+        s_ = (tau_h - tr_n[j]) / (tr_n[j + 1] - tr_n[j])
         monte = Ze[j + 1] > Ze[j]
         frac = np.where(monte, np.interp(s_, FORME_S, rec.forme_montee), np.interp(s_, FORME_S, rec.forme_descente))
         vise = vise + np.where(dedans, frac * (Ze[j + 1] - Ze[j]), 0.0)
-    ratio = (Ze[k + 1] - Ze[k]) / np.where(ze[k + 1] != ze[k], ze[k + 1] - ze[k], 1)
-    reels = ext.assign(heure_reelle=t0 + pd.to_timedelta(tr, unit="h"), niveau_vise=Ze)
+    # rapport des marnages, sur l'horloge des courants (il règle les débits)
+    kc = np.clip(np.searchsorted(te, t_c) - 1, 0, len(te) - 2)
+    ratio = (Ze[kc + 1] - Ze[kc]) / np.where(ze[kc + 1] != ze[kc], ze[kc + 1] - ze[kc], 1)
+    reels = ext.assign(heure_reelle=t0 + pd.to_timedelta(tr_c, unit="h"),
+                       heure_niveau=t0 + pd.to_timedelta(tr_n, unit="h"), niveau_vise=Ze)
+    # La cote imposée est celle de Gironde XL lue sur l'horloge des courants, plus delta : elle vaut bien « vise ».
+    t_h, z_t = t_c, z_c
     return Deformation(tau, t0 + pd.to_timedelta(t_h, unit="h"), vise - z_t, ratio, dt, reels)
