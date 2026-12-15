@@ -413,3 +413,31 @@ def test_domaine_complet_frontieres_telles_quelles(donnees, monkeypatch):
     assert res.maillage.complet and res.maillage.directions.shape == (2, 2)
     assert all(np.allclose(f, 1.0) for f in res.conditions.facteur_vitesses.values())
     assert "telles quelles" in ctl.texte(res.controles)
+
+
+def test_objectif_tension(donnees, monkeypatch):
+    """Objectif « Tension d'amarres » : début après la première basse mer observée et 24 h au moins, sinon bloqué ;
+    les heures des pleines et basses mers de la période vont dans le manifeste (durée de l'essai, étape 4)."""
+    m = _maillage_essai(donnees, monkeypatch)
+    d = parent.dossier_entrees()
+    d.mkdir(parents=True, exist_ok=True)
+    _ecrire_parent(d)
+    sim = parent.inventaire()[0]
+    obs = lambda site, debut, fin: shom_ign69(pd.date_range(pd.Timestamp(debut), pd.Timestamp(fin), freq="1min")) \
+        + maregraphes.MAREGRAPHES[site]["dzhref"]
+    prep = fch.preparer(m, sim, "extrema", SITE, observations=obs)
+    bm = fch.premiere_bm_observee(prep.recalage)
+    assert bm is not None
+    trop_tot = fch.calculer(m, sim, max(prep.debut_min(1.0, "recopiee"), bm - pd.Timedelta(hours=3)).ceil("h"),
+                            duree_h=24, chauffe_h=1.0, preparation=prep, methode_chauffe="recopiee", objectif="tension")
+    c = next(x for x in trop_tot.controles if x.nom == "Objectif Tension d'amarres")
+    assert c.statut == ctl.BLOQUANT and "basse mer observée" in c.detail
+    court = fch.calculer(m, sim, bm.ceil("h"), duree_h=12, chauffe_h=1.0, preparation=prep, objectif="tension",
+                         methode_chauffe="recopiee")
+    assert not ctl.exportable(court.controles)
+    bon = fch.calculer(m, sim, bm.ceil("h"), duree_h=24, chauffe_h=1.0, preparation=prep, objectif="tension",
+                       methode_chauffe="recopiee")
+    assert next(x for x in bon.controles if x.nom == "Objectif Tension d'amarres").statut == ctl.OK
+    fch.exporter(bon)
+    man = exports.ouvrir(bon.dossier).manifeste
+    assert man["objectif"] == "tension" and {e["type"] for e in man["etales"]} == {"PM", "BM"}

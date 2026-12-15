@@ -1,16 +1,18 @@
 """
-chaine.py : d'un maillage et de forçages à un modèle TELEMAC-3D complet (étape 4).
+chaine.py : d'un maillage et de forçages à un modèle TELEMAC-3D (étapes 4 et 5).
 
-    maillage (étape 2) + forçages faits pour ce maillage (étape 3) + réglages (durée, frottement, pas)
+    maillage (étape 2) + forçages faits pour ce maillage (étape 3) + réglages (frottement, pas, sorties)
         -> fichier de calcul tiré du gabarit gabarits/t3d.cas
-        -> contrôles (fichier de bord, dates, mots-clés, caractères)
-        -> export, au choix :
-           - essai sur le hub   : <données>/exports/4_modelisation/essais/<zone>_AAAAMMJJ_<id>/ + lancer.sh
-           - dépôt Lisos        : <données>/exports/4_modelisation/lisos/<zone>_AAAAMMJJ_<id>/ + lisos.json,
+        -> contrôles (fichier de bord, dates, mots-clés, caractères ; étape 5 : essai validé)
+        -> export, selon le mode :
+           - essai (étape 4)    : <données>/exports/4_essai/essais/<zone>_AAAAMMJJ_<id>/ + lancer.sh ;
+                                  allégé une fois validé (ne garde que rapport, manifeste, fichier de calcul, journal)
+           - complet (étape 5)  : <données>/exports/5_modelisation/calculs/<zone>_AAAAMMJJ_<id>/ + lancer.sh
+           - lisos (étape 5)    : <données>/exports/5_modelisation/lisos/<zone>_AAAAMMJJ_<id>/ + lisos.json,
                                   .lisos.toml, README.md (à pousser sur GitLab)
 
-Les deux exports d'un même modèle (mêmes maillage, forçages, frottement, pas, couches) partagent une
-« empreinte du modèle » : c'est elle qui relie un dépôt Lisos à l'essai validé à l'étape 5.
+Les exports d'un même modèle (mêmes maillage, forçages, frottement, pas, couches) partagent une « empreinte
+du modèle » : c'est elle qui relie un calcul complet ou un dépôt Lisos à l'essai validé (étape 4).
 """
 from __future__ import annotations
 
@@ -39,9 +41,11 @@ from garonne.telemac.selafin import Selafin
 VERSION_GABARIT = "1"
 GABARIT = config.RACINE_PROJET / "gabarits" / "t3d.cas"
 USER_FORTRAN = config.RACINE_PROJET / "gabarits" / "user_fortran"
-MODES = {"essai": "Essai sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
-DUREE_ESSAI_COURT_H = 9.0          # ancienne durée fixe de l'essai court (modèle Ambès : 20 min sur 4 cœurs)
-ESSAI_APRES_DEBUT_H = 6.5          # essai court : la chauffe, puis une demi-marée de la période (étale à étale)
+MODES = {"essai": "Essai sur le hub", "complet": "Calcul complet sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
+ETAPE_EXPORT = {"essai": "essais", "complet": "calculs", "lisos": "lisos"}
+SUR_LE_HUB = ("essai", "complet")  # modes lancés sur le hub (lancer.sh, suivi)
+ESSAI_APRES_ETALES_H = 2.0         # essai : jusqu'à 2 h après la première pleine ET la première basse mer de la période
+ESSAI_SANS_ETALES_H = 13.0         # forçages anciens (sans heures des étales) : la chauffe + une marée entière
 SORTIE_MIN = 10                    # pas des sorties par défaut (min)
 SORTIES_POSSIBLES_MIN = (1, 2, 5, 10, 15, 30, 60)
 OCTETS_PAR_VALEUR = 4
@@ -109,10 +113,19 @@ def chauffe_des_forcages(forcages: exports.Export) -> float:
 
 
 def duree_essai_court(forcages: exports.Export) -> float:
-    """Essai court : toute la chauffe (elle varie selon les forçages), puis une demi-marée de la période étudiée,
-    d'une étale à la suivante. C'est là qu'un modèle mal réglé décroche (bancs découvrants, courants forts)."""
-    duree = np.ceil(chauffe_des_forcages(forcages) + ESSAI_APRES_DEBUT_H)
-    return float(min(duree, float(forcages.manifeste["duree_calcul_h"])))
+    """Durée minimale de l'essai : toute la chauffe, puis la période jusqu'à 2 h après sa première pleine mer ET sa
+    première basse mer, pour que la validation puisse juger les deux. Heures des étales lues dans le manifeste des
+    forçages ; à défaut (forçages anciens), la chauffe et une marée entière."""
+    fm = forcages.manifeste
+    depart, debut = pd.Timestamp(fm["depart_utc"]), pd.Timestamp(fm["debut_interet_utc"])
+    etales = [(e["type"], pd.Timestamp(e["heure_utc"])) for e in fm.get("etales", [])]
+    premieres = [min((t for ty, t in etales if ty == typ and t >= debut), default=None) for typ in ("PM", "BM")]
+    if all(premieres):
+        fin = max(premieres) + pd.Timedelta(hours=ESSAI_APRES_ETALES_H)
+        duree = np.ceil((fin - depart).total_seconds() / 3600)
+    else:
+        duree = np.ceil(chauffe_des_forcages(forcages) + ESSAI_SANS_ETALES_H)
+    return float(min(duree, float(fm["duree_calcul_h"])))
 
 
 def avis_pas(maillage: exports.Export, pas_s: float) -> tuple[str, str]:
@@ -153,10 +166,13 @@ def estimation_manifeste(mm: dict, duree_h: float, pas_s: float, sortie_min: flo
 
 
 def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "essai", duree_h: float | None = None,
-             ks_mm: float = KS_DEFAUT_MM, pas_s: float | None = None, sortie_min: float = SORTIE_MIN) -> Resultat:
+             ks_mm: float = KS_DEFAUT_MM, pas_s: float | None = None, sortie_min: float = SORTIE_MIN,
+             sans_essai: bool = False) -> Resultat:
     """Prépare le fichier de calcul et les contrôles. Rien n'est écrit.
 
-    duree_h    : durée simulée depuis le départ ; par défaut toute la durée des forçages.
+    mode       : essai (étape 4, durée de l'essai par défaut), complet (étape 5, sur le hub) ou lisos (étape 5).
+    duree_h    : durée simulée depuis le départ ; par défaut l'essai minimal ou toute la durée des forçages.
+    sans_essai : étape 5, « modèle déjà éprouvé » : calcul complet sans essai validé de même empreinte.
     pas_s      : pas de calcul de TELEMAC ; par défaut celui proposé par le maillage.
     sortie_min : pas des résultats écrits (min) ; un multiple du pas de calcul.
     """
@@ -168,7 +184,9 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
     pas_s = float(pas_s or mm.get("pas_de_temps_propose_s", 5.0))
     depart = pd.Timestamp(fm["depart_utc"])
     duree_max = float(fm["duree_calcul_h"])
-    duree_h = float(duree_max if duree_h is None else min(duree_h, duree_max))
+    if duree_h is None:
+        duree_h = duree_essai_court(forcages) if mode == "essai" else duree_max
+    duree_h = float(min(duree_h, duree_max))
     nb_pas = int(round(duree_h * 3600 / pas_s))
     periode = max(1, int(round(sortie_min * 60 / pas_s)))
     jour = f"{depart:%Y%m%d}"
@@ -190,7 +208,8 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
     )
     cas = Template(GABARIT.read_text(encoding="utf-8")).substitute(valeurs)
     reglages = dict(mode=mode, duree_h=duree_h, ks_mm=ks_mm, pas_s=pas_s, sortie_min=sortie_min, couches=couches,
-                    nb_pas=nb_pas,
+                    nb_pas=nb_pas, sans_essai=bool(sans_essai and mode != "essai"),
+                    objectif=fm.get("objectif", "libre"),
                     depart_utc=depart.isoformat(), version_gabarit=VERSION_GABARIT,
                     empreinte_modele=empreinte_modele(maillage.id, forcages.id, ks_mm, pas_s, couches))
     res = Resultat(mode, maillage, forcages, reglages, cas, f"t3d_{zone['id']}.cas", resultats)
@@ -283,22 +302,40 @@ def controler(res: Resultat) -> list[Controle]:
         liste.append(Controle("Mots-clés (dictionnaire TELEMAC)", BLOQUANT if inconnus else OK,
                               f"{len(mots_cles(res.cas))} mots-clés reconnus par {dico.name}" if not inconnus
                               else "inconnus : " + ", ".join(inconnus)))
-    # Voyant du dépôt Lisos
-    if res.mode == "lisos":
-        valide = essai_valide(r["empreinte_modele"])
-        liste.append(Controle("Essai validé (étape 5)", OK if valide else ATTENTION,
-                              f"essai {valide} validé" if valide else
-                              "aucun essai identique validé à l'étape 5 : lancer d'abord un essai sur le hub"))
+    # Étape 5 : un essai validé de même empreinte (ou « modèle déjà éprouvé », déclaré)
+    if res.mode != "essai":
+        liste.append(controle_essai(r["empreinte_modele"], r.get("sans_essai", False)))
     return liste
 
 
+def validations_du_modele(empreinte: str) -> list[exports.Export]:
+    """Validations (essais, étape 4, puis calculs complets, étape 5) d'un modèle de même empreinte."""
+    return [v for etape in ("validations_essais", "validations") for v in exports.lister(etape)
+            if v.manifeste.get("empreinte_modele") == empreinte]
+
+
 def essai_valide(empreinte: str) -> str | None:
-    """Identifiant d'une validation favorable (étape 5) pour un essai de même empreinte, s'il y en a une."""
-    for v in exports.lister("validations"):
-        m = v.manifeste
-        if m.get("empreinte_modele") == empreinte and m.get("verdict") == "favorable":
-            return v.id
-    return None
+    """Identifiant d'une validation favorable pour un modèle de même empreinte, s'il y en a une."""
+    return next((v.id for v in validations_du_modele(empreinte) if v.manifeste.get("verdict") == "favorable"), None)
+
+
+def controle_essai(empreinte: str, sans_essai: bool = False) -> Controle:
+    """Le calcul complet suit-il un essai validé du même modèle (même maillage, forçages, frottement, pas) ?"""
+    vals = validations_du_modele(empreinte)
+    fav = [v for v in vals if v.manifeste.get("verdict") == "favorable"]
+    if fav:
+        return Controle("Essai validé", OK, f"validation favorable {fav[0].id} pour ce modèle (empreinte {empreinte})")
+    if vals:
+        v = vals[0]
+        return Controle("Essai validé", ATTENTION,
+                        f"validation {v.id} « {v.manifeste.get('verdict')} » pour ce modèle : relire son rapport avant "
+                        f"de lancer le calcul complet")
+    if sans_essai:
+        return Controle("Essai validé", ATTENTION,
+                        "calcul sans essai préalable : modèle déclaré « déjà éprouvé » (noté dans le manifeste)")
+    return Controle("Essai validé", BLOQUANT,
+                    "aucun essai validé pour ce modèle : faire l'essai dans 4_essai (même maillage, forçages, "
+                    "frottement et pas de calcul), ou cocher « Modèle déjà éprouvé »")
 
 
 # ---------------------------------------------------------------- export
@@ -314,7 +351,7 @@ export LD_LIBRARY_PATH=$HOMETEL/builds/$USETELCFG/lib:$LD_LIBRARY_PATH
 
 def _lancer_sh(res: Resultat) -> str:
     hometel = config.reglage("GARONNE_TELEMAC", "/usr/local/gpmb/telemac_mascaret")
-    return ("#!/bin/bash\n# Lance l'essai TELEMAC-3D en arrière-plan sur 4 cœurs (Garonne numérique, étape 4).\n"
+    return ("#!/bin/bash\n# Lance le calcul TELEMAC-3D en arrière-plan sur 4 cœurs (Garonne numérique).\n"
             "# Suivre l'avancement : tail -f calcul.log   (Ctrl+C arrête l'affichage, pas le calcul)\n"
             "cd \"$(dirname \"$0\")\"\n" + ENV_TELEMAC.format(hometel=hometel)
             # setsid : le calcul (et ses processus MPI) forme un groupe à lui, qu'on peut arrêter d'un coup
@@ -328,7 +365,7 @@ def _readme_lisos(res: Resultat) -> str:
     r = res.reglages
     return f"""# {z['nom']} : modèle TELEMAC-3D
 
-Dépôt généré par Garonne numérique (étape 4) le {datetime.now():%d/%m/%Y}, pour la plateforme Lisos.
+Dépôt généré par Garonne numérique (étape 5) le {datetime.now():%d/%m/%Y}, pour la plateforme Lisos.
 
 | Élément | Valeur |
 |---|---|
@@ -352,7 +389,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     if not ctl.exportable(res.controles) and not forcer:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
     z = res.maillage.manifeste["reglages"]["zone"]
-    etape = "essais" if res.mode == "essai" else "lisos"
+    etape = ETAPE_EXPORT[res.mode]
     nom = f"{z['id']}_{pd.Timestamp(res.reglages['depart_utc']):%Y%m%d}"
     export = exports.creer(etape, nom, entrees={"maillage": res.maillage.id, "forcages": res.forcages.id},
                            reglages=res.reglages)
@@ -366,7 +403,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     shutil.copytree(USER_FORTRAN, d / "user_fortran", dirs_exist_ok=True)
     fichiers = {"cas": res.nom_cas, "geometrie": "geometrie.slf", "cli": "conditions.cli", "bord": "bord.slf",
                 "fortran": "user_fortran/user_mesh_transf.f", "rapport": exports.RAPPORT}
-    if res.mode == "essai":
+    if res.mode in SUR_LE_HUB:
         lanceur = d / "lancer.sh"
         lanceur.write_text(_lancer_sh(res), encoding="utf-8")
         lanceur.chmod(0o755)
@@ -394,11 +431,13 @@ def _rapport(res: Resultat, export: exports.Export):
     r = res.reglages
     liens = " · ".join(f'<a href="{escape(os.path.relpath(e.dossier / exports.RAPPORT, export.dossier))}">{t}</a>'
                        for e, t in ((res.maillage, "maillage"), (res.forcages, "forçages")))
-    if res.mode == "essai":
-        suite = f"""<h2>Lancer l'essai</h2><p>Depuis le notebook (bouton « Lancer l'essai »), ou dans un terminal :</p>
+    if res.mode in SUR_LE_HUB:
+        quoi = "l'essai" if res.mode == "essai" else "le calcul"
+        ou = "plus bas dans 4_essai" if res.mode == "essai" else "plus bas dans 5_modelisation"
+        suite = f"""<h2>Lancer {quoi}</h2><p>Depuis le notebook, ou dans un terminal :</p>
 <pre>{escape(str(export.dossier))}/lancer.sh
 tail -f {escape(str(export.dossier))}/calcul.log</pre>
-<p>Ensuite : valider les niveaux simulés contre le SHOM dans <code>5_validation</code>.</p>"""
+<p>Ensuite : valider les niveaux simulés contre le SHOM, {ou}.</p>"""
     else:
         suite = f"""<h2>Pousser sur GitLab</h2><p>Dans un terminal, avec le dépôt GitLab de l'étude Lisos déjà cloné
 (remplacer <code>CHEMIN_DU_DEPOT</code>) :</p>
@@ -416,7 +455,7 @@ git push</pre>
 <h2>Contrôles avant export {ctl.VOYANTS[ctl.bilan(res.controles)]}</h2>{ctl.tableau_html(res.controles)}
 {suite}
 <h2>Fichier de calcul</h2><pre style="font-size:.85em">{escape(res.cas)}</pre>
-<footer>Garonne numérique, étape 4 (modélisation), généré le {datetime.now():%d/%m/%Y %H:%M}</footer></body></html>"""
+<footer>Garonne numérique, étape {4 if res.mode == "essai" else 5} ({"essai" if res.mode == "essai" else "modélisation"}), généré le {datetime.now():%d/%m/%Y %H:%M}</footer></body></html>"""
     export.rapport.write_text(page, encoding="utf-8")
 
 
@@ -470,7 +509,7 @@ def calcul_en_vie(dossier: Path) -> bool | None:
 
 
 def nettoyer_echec(dossier: Path) -> Path | None:
-    """Après une erreur : arrête le calcul, garde une copie du journal dans <exports>/4_modelisation/echecs/,
+    """Après une erreur : arrête le calcul, garde une copie du journal dans un dossier echecs/ voisin,
     puis supprime le dossier de l'essai et ses sous-dossiers. Renvoie le chemin du journal gardé."""
     dossier = Path(dossier)
     arreter(dossier)

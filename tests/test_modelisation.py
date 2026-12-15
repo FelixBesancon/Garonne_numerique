@@ -77,14 +77,19 @@ def test_exports(entrees):
     assert man["entrees"] == {"maillage": m.id, "forcages": f.id}
     assert essai.dossier.parent.name == "essais"
 
-    lisos = mod.exporter(mod.calculer(m, f, "lisos"))
-    assert lisos.dossier.parent.name == "lisos"
+    # Étape 5 sans essai validé : bloqué, sauf « modèle déjà éprouvé » (orange, noté)
+    assert not ctl.exportable(mod.calculer(m, f, "lisos").controles)
+    lisos = mod.exporter(mod.calculer(m, f, "lisos", sans_essai=True))
+    assert lisos.reglages["sans_essai"] is True
+    assert lisos.dossier.parent.name == "lisos" and lisos.dossier.parent.parent.name == "5_modelisation"
     assert json.loads((lisos.dossier / "lisos.json").read_text())["SIMULATION_TYPE"] == "3D"
     toml = (lisos.dossier / ".lisos.toml").read_text()
     assert lisos.resultats[0] in toml and lisos.resultats[1] in toml
     assert not (lisos.dossier / "lancer.sh").exists()
-    # Pas encore d'essai validé : voyant orange
     assert ctl.bilan(lisos.controles) == ctl.ATTENTION
+    complet = mod.exporter(mod.calculer(m, f, "complet", sans_essai=True))
+    assert complet.dossier.parent.name == "calculs" and (complet.dossier / "lancer.sh").exists()
+    assert complet.reglages["duree_h"] == pytest.approx(f.manifeste["duree_calcul_h"])
 
 
 def test_forcages_d_un_autre_maillage(entrees):
@@ -124,11 +129,19 @@ def test_suivi(entrees):
 
 
 def test_essai_court_sorties_et_estimation(entrees):
-    """Essai court = la chauffe des forçages puis une demi-marée ; pas des sorties réglable ; avis et estimation."""
+    """Essai = la chauffe puis la période jusqu'après une pleine et une basse mer ; sorties ; avis et estimation."""
     m, f, _ = entrees
     court = mod.duree_essai_court(f)
-    assert court >= mod.chauffe_des_forcages(f) + mod.ESSAI_APRES_DEBUT_H
     assert court <= f.manifeste["duree_calcul_h"]
+    # l'essai va jusqu'après la première pleine mer et la première basse mer de la période
+    depart = pd.Timestamp(f.manifeste["depart_utc"])
+    debut = pd.Timestamp(f.manifeste["debut_interet_utc"])
+    etales = [(e["type"], pd.Timestamp(e["heure_utc"])) for e in f.manifeste.get("etales", [])]
+    if etales:
+        fin = depart + pd.Timedelta(hours=court)
+        for typ in ("PM", "BM"):
+            assert any(t == typ and debut <= h <= fin for t, h in etales), typ
+    assert mod.calculer(m, f, "essai").reglages["duree_h"] == court
     pas = m.manifeste["pas_de_temps_propose_s"]
     res = mod.calculer(m, f, "essai", court, pas_s=pas, sortie_min=5)
     assert int(_valeur(res.cas, "GRAPHIC PRINTOUT PERIOD")) == round(5 * 60 / pas)

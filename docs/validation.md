@@ -1,12 +1,13 @@
-# Étape 5 : validation
+# Validation contre le SHOM (étapes 4 et 5)
 
-Le notebook `5_validation/5_validation.ipynb` compare un **essai** de l'étape 4 aux **marégraphes du
-SHOM** et rend un **verdict**. Le résultat est une page HTML unique (`rapport.html`, figures intégrées),
+La validation compare un calcul TELEMAC aux **marégraphes du SHOM** : l'**essai** dans
+`4_essai/4_essai.ipynb` (section 5), le **calcul complet** dans `5_modelisation/5_modelisation.ipynb`
+(section 5). Elle rend un **verdict**. Le résultat est une page HTML unique (`rapport.html`, figures intégrées),
 accompagnée de son `manifeste.json`.
 
 ## Ce qui est comparé
 
-- **L'essai** : la surface libre de `r2d_essai.slf`, interpolée à la position de chaque marégraphe
+- **Le calcul** (essai ou complet) : la surface libre de `r2d_essai.slf`, interpolée à la position de chaque marégraphe
   **compris dans le domaine** (à Ambès : Le Marquis), puis passée de l'IGN69 au zéro hydrographique
   du marégraphe.
 - **Le SHOM** : les observations au pas de la minute, en m ZH, téléchargées une fois puis gardées dans
@@ -39,8 +40,10 @@ recalage de l'étape 3), puis appariées à 3 h près.
 | ⚪ non évaluable | aucune observation SHOM sur la période |
 
 Un verdict **favorable** est enregistré avec l'**empreinte du modèle** de l'essai (maillage, forçages,
-frottement, pas de temps, couches). Le dépôt Lisos fait avec la même empreinte a alors un voyant vert à
-l'étape 4.
+frottement, pas de temps, couches). Le calcul complet du même modèle (étape 5) a alors un voyant « Essai
+validé » vert. La validation d'un essai est rangée dans `exports/4_essai/validations/`, celle d'un calcul
+complet dans `exports/5_modelisation/validations/`. Après l'export, l'**essai est allégé** : seuls son
+rapport, son manifeste, son fichier de calcul et son journal restent (ses résultats ont servi).
 
 ## Contrôles
 
@@ -54,7 +57,7 @@ l'étape 4.
 
 ## Envoyer vers Tension d'amarres
 
-Après l'export, le bouton « Envoyer vers Tension d'amarres » copie les résultats de l'essai et leur fiche
+Après l'export, le bouton « Envoyer vers Tension d'amarres » (étape 5, calcul complet avec des forçages « Tension d'amarres ») copie les résultats du calcul et leur fiche
 (verdict compris) dans `~/data/echanges/simulations/`. Détail et flow conseillé : [echanges.md](echanges.md).
 
 ## Limites
