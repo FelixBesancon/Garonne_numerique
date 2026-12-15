@@ -224,16 +224,13 @@ def mesurer_forme(z_parent: pd.Series, obs: pd.Series, rec: Recalage):
 
 
 def _regulariser(montee: np.ndarray, descente: np.ndarray):
-    """Lissage léger (moyenne glissante sur 3 instants), puis raccord aux extrema : la fin d'une demi-marée et le
-    début de la suivante reçoivent la même correction (en mètres), pour que la cote imposée reste continue.
-    Les fractions sont rapportées au marnage de chaque demi-marée, qui change de signe d'une demi-marée à l'autre."""
+    """Lissage léger (moyenne glissante sur 3 instants), puis correction nulle aux pleines et basses mers : leurs
+    cotes (et leurs heures, sur l'horloge des niveaux) viennent déjà du SHOM, marée par marée ; la forme ne corrige
+    que l'entre-deux. La cote imposée reste continue d'une demi-marée à la suivante."""
     lisser = lambda x: np.concatenate([x[:1], np.convolve(x, np.ones(3) / 3, mode="valid"), x[-1:]])
     m, d = lisser(np.asarray(montee, float)), lisser(np.asarray(descente, float))
-    # en mètres pour un marnage unitaire : montée × (+1), descente × (−1)
-    bm = 0.5 * (-d[-1] + m[0])          # basse mer : fin de descente, début de montée
-    pm = 0.5 * (m[-1] - d[0])           # pleine mer : fin de montée, début de descente
-    m = m + np.interp(FORME_S, [0, 1], [bm - m[0], pm - m[-1]])
-    d = d + np.interp(FORME_S, [0, 1], [-pm - d[0], -bm - d[-1]])
+    m = m - np.interp(FORME_S, [0, 1], [m[0], m[-1]])
+    d = d - np.interp(FORME_S, [0, 1], [d[0], d[-1]])
     return [float(x) for x in m], [float(x) for x in d]
 
 
@@ -264,18 +261,23 @@ def _horloge(tau_h, te, lag, mi):
     return t_h, tr
 
 
-def _cotes_par_maree(ext: pd.DataFrame, paires: pd.DataFrame, Ze: np.ndarray) -> np.ndarray:
-    """Cote de chaque pleine et basse mer, marée par marée, là où le SHOM l'a observée : l'heure d'une basse mer
-    plate est floue, mais sa cote est nette. Ailleurs (prévision, bords de période), la cote moyenne recalée."""
-    Ze = Ze.copy()
+def _paire(heure, typ, paires: pd.DataFrame, colonne: str = "heure_parent", col_type: str = "type"):
+    """Ligne de `paires` appariée à cet extremum (ou passage) du parent : même type, à TOLERANCE_PAIRE_MIN près."""
     if paires is None or not len(paires):
-        return Ze
-    hp = pd.DatetimeIndex(paires.heure_parent)
+        return None
+    ecart = np.abs((pd.DatetimeIndex(paires[colonne]) - heure).total_seconds()) / 60
+    j = int(np.argmin(ecart))
+    return paires.iloc[j] if ecart[j] <= TOLERANCE_PAIRE_MIN and paires[col_type].iloc[j] == typ else None
+
+
+def _cotes_par_maree(ext: pd.DataFrame, paires: pd.DataFrame, Ze: np.ndarray) -> np.ndarray:
+    """Cote de chaque pleine et basse mer, marée par marée, là où le SHOM l'a observée ; ailleurs (prévision,
+    bords de période), la cote moyenne recalée."""
+    Ze = Ze.copy()
     for k, (heure, typ) in enumerate(zip(ext.heure, ext.type)):
-        ecart = np.abs((hp - heure).total_seconds()) / 60
-        j = int(np.argmin(ecart))
-        if ecart[j] <= TOLERANCE_PAIRE_MIN and paires.type.iloc[j] == typ:
-            Ze[k] = paires.niveau_SHOM.iloc[j]
+        p = _paire(heure, typ, paires)
+        if p is not None:
+            Ze[k] = p.niveau_SHOM
     return Ze
 
 
@@ -319,7 +321,20 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
         if max(max(rapports), 1 / min(rapports)) > DEFORMATION_MAX:
             lag_c[j] = np.mean([am for _, am in voisins])
     t_c, tr_c = _horloge(tau_h, te, lag_c, mi)                 # courants
-    t_n, tr_n = _horloge(tau_h, te, lag, mi)                   # niveaux
+    # Niveaux : là où le SHOM a observé, chaque pleine mer, basse mer et passage à mi-marée prend SON heure
+    # observée (le SHOM mesure à la minute : ses basses mers, même pointues, sont nettes) ; ailleurs, la moyenne.
+    lag_n, mi_n = lag.copy(), dict(mi)
+    if rec.mode == "extrema":
+        for k, (heure, typ) in enumerate(zip(ext.heure, ext.type)):
+            p = _paire(heure, typ, rec.paires)
+            if p is not None:
+                lag_n[k] = h([p.heure_SHOM])[0] - te[k]
+        for k, (tm, avance) in mi.items():
+            sens = "montée" if ze[k + 1] > ze[k] else "descente"
+            p = _paire(t0 + pd.Timedelta(hours=tm), sens, rec.mi_marees, col_type="sens")
+            if p is not None:
+                mi_n[k] = (tm, h([p.heure_SHOM])[0] - tm)
+    t_n, tr_n = _horloge(tau_h, te, lag_n, mi_n)               # niveaux
     dt = np.gradient(t_c, tau_h) if len(tau_h) > 1 else np.ones(1)
     interp = PchipInterpolator(h(zp.index), zp.to_numpy(), extrapolate=True)
     z_c, z_n = interp(t_c), interp(t_n)

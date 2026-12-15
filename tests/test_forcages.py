@@ -340,6 +340,14 @@ def test_basses_mers_justes_avec_deux_horloges(donnees, monkeypatch):
     res = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs)
     bm = next(c for c in res.controles if c.nom == "Basses mers")
     assert bm.statut == ctl.OK, bm.detail
+    rec = res.recalage                                   # forme nulle aux pleines et basses mers
+    assert rec.forme_montee[0] == rec.forme_montee[-1] == rec.forme_descente[0] == rec.forme_descente[-1] == 0
+    # horloge des niveaux : chaque basse mer observée à son heure SHOM
+    n = res.niveaux_maregraphe()
+    garder = (rec.paires.type == "BM") & rec.paires.heure_SHOM.between(res.debut_interet, res.fin)
+    for _, p in rec.paires[garder].iterrows():
+        a_l_heure = n.parent_recale.iloc[n.index.get_indexer([p.heure_SHOM], method="nearest")[0]]
+        assert abs(a_l_heure - p.niveau_SHOM) < 0.05
     sans = fch.calculer(m, sim, JOUR + pd.Timedelta(hours=20), duree_h=24, chauffe_h=1.0, observations=obs,
                         corriger_forme=False)
     assert res.conditions.vitesse_max == pytest.approx(sans.conditions.vitesse_max, rel=0.02)
