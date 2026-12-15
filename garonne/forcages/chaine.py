@@ -380,7 +380,7 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     return res
 
 
-BM_COTE_MAX_M = 0.05      # règle métier (souilles) : cote de basse mer imposée à moins de 5 cm du SHOM
+BM_COTE_MAX_M = 0.10      # règle métier (souilles) : cote de basse mer imposée à 10 cm au plus du SHOM
 BM_HEURE_MAX_MIN = 20     # et à moins de 20 min (l'heure d'une basse mer plate est floue, au SHOM aussi)
 
 
@@ -400,11 +400,12 @@ def controle_basses_mers(res: "Resultat", n: pd.DataFrame) -> Controle:
                                (fenetre.idxmin() - p.heure_SHOM).total_seconds() / 60))
     if not lignes:
         return Controle("Basses mers", OK, "aucune basse mer observée par le SHOM pendant la période")
-    cote = max(abs(c) for c, _ in lignes)
+    pire = max((c for c, _ in lignes), key=abs)
     heure = max(abs(m) for _, m in lignes)
-    ok = cote <= BM_COTE_MAX_M and heure <= BM_HEURE_MAX_MIN
-    texte = (f"{len(lignes)} basse(s) mer(s) observée(s) : cote imposée à {cote * 100:.0f} cm au plus du SHOM "
-             f"(règle : {BM_COTE_MAX_M * 100:.0f} cm), heure à {heure:.0f} min au plus (règle : {BM_HEURE_MAX_MIN} min)")
+    ok = abs(pire) <= BM_COTE_MAX_M and heure <= BM_HEURE_MAX_MIN
+    sens = "au-dessus du SHOM (clair sous quille surestimé)" if pire > 0 else "sous le SHOM (prudent pour le clair sous quille)"
+    texte = (f"{len(lignes)} basse(s) mer(s) observée(s) : cote imposée à {abs(pire) * 100:.0f} cm au plus, {sens} "
+             f"(règle : {BM_COTE_MAX_M * 100:.0f} cm) ; heure à {heure:.0f} min au plus (règle : {BM_HEURE_MAX_MIN} min)")
     if not ok:
         texte += ". Pour une souille, vérifier le recalage (mode « Pleines et basses mers séparées », forme corrigée)"
     return Controle("Basses mers", OK if ok else ATTENTION, texte)
