@@ -82,6 +82,27 @@ Tous les tests doivent passer (certains sont ignorés s'il leur manque une varia
 - Les exports sont rangés par étape sous `~/data/garonne_numerique/exports/`. Le notebook `outils/nettoyage` (à venir) permet
   de faire de la place.
 
+## Parcours types
+
+Le parcours est le même pour toutes les études ; ce qui change, ce sont trois choix : le **maillage**
+(étape 2), l'**objectif** des forçages (étape 3) et la **sortie** du calcul complet (étape 5).
+
+| Étude | Maillage | Objectif (étape 3) | Essai (étape 4) | Calcul complet (étape 5) |
+|---|---|---|---|---|
+| Courants au poste pour Tension d'amarres | zone du poste, Standard ou Fin (la souille doit être décrite) | Tension d'amarres : recalage pleines et basses mers avec la forme du SHOM, 24 h au moins, début après la première basse mer observée | obligatoire la première fois | sur le hub, puis envoi |
+| Étude libre d'une zone | zone | Étude libre | obligatoire la première fois | hub, ou Lisos au-delà de quelques heures de calcul |
+| Estuaire complet | Estuaire complet | Étude libre (l'objectif Tension d'amarres refuse ce maillage) | essai court sur le hub si le temps estimé le permet | dépôt Lisos |
+| Même modèle, autre date | maillage existant | selon l'étude | peut être sauté | case « Modèle déjà éprouvé » (notée en orange dans le manifeste) |
+
+**Ce qui fait « le même modèle »** : maillage, forçages, frottement, pas de calcul et nombre de plans.
+Ensemble, ils forment l'**empreinte du modèle**, inscrite dans chaque manifeste ; c'est elle qui relie un
+calcul complet à son essai. Changer de date, c'est changer de forçages, donc d'empreinte : d'où la case
+« Modèle déjà éprouvé » quand on sait que le réglage tient.
+
+**Étude répétée (à l'étude)** : un calcul quotidien comme Gironde XL demanderait de repartir de l'état
+de la veille, de recaler chaque jour sur le SHOM et de lancer les calculs à heure fixe. Pas encore
+disponible.
+
 ## Étape 1 : fond à date (`1_bathymetrie/1_fond_a_date.ipynb`)
 
 Reconstitue le fond de l'estuaire tel qu'on le connaissait à une date, à partir des levés des
@@ -195,7 +216,9 @@ durée, puis le compare aux marégraphes du SHOM.
    manifeste, son fichier de calcul et son journal.
 
 **Le verdict** : 🟢 favorable (tous les seuils respectés), 🟠 à revoir (le rapport dit lequel est dépassé,
-ou qu'il manque une pleine ou une basse mer), ⚪ non évaluable (pas d'observation SHOM). Un verdict
+ou qu'il manque une pleine ou une basse mer), ⚪ non évaluable (pas d'observation SHOM). Les indicateurs
+(biais, RMSE, corrélation, écarts aux pleines et basses mers) sont expliqués dans le notebook, au-dessus
+du formulaire de validation, et dans [validation.md](validation.md). Un verdict
 favorable ouvre le calcul complet du **même modèle** à l'étape 5.
 
 **Pour aller plus loin** : [modelisation.md](modelisation.md) et [validation.md](validation.md).

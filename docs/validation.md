@@ -23,7 +23,7 @@ essai court, elle s'arrête à la fin du calcul.
 | Indicateur | Définition |
 |---|---|
 | Biais | moyenne de essai - SHOM (positif : l'essai est trop haut) |
-| RMSE | racine de la moyenne des carrés de essai - SHOM |
+| RMSE | racine de la moyenne des carrés de essai - SHOM : l'écart « typique », toujours positif ; un retard du flot de quelques minutes, sur une montée de 2 m/h, suffit à le faire monter |
 | Corrélation | entre les deux séries, aux sorties de l'essai (toutes les 10 min par défaut) |
 | Écart de cote | à chaque pleine et basse mer, cote de l'essai - cote observée |
 | Écart d'heure | à chaque pleine et basse mer, heure SHOM - heure de l'essai (positif : l'essai est en avance) |
