@@ -193,27 +193,46 @@ def estimer(z_parent: pd.Series, z_shom_ign69: pd.Series, mode: str, maregraphe:
 
 
 def mesurer_forme(z_parent: pd.Series, obs: pd.Series, rec: Recalage):
-    """Correction de forme : sur chaque demi-marée observée (entre deux extrema SHOM appariés), où en est le
-    niveau observé et où en est le niveau recalé, en fraction du marnage, aux instants FORME_S de la demi-marée.
-    La moyenne des différences (montée, descente) corrige ensuite la cote imposée : descente qui ralentit,
-    basse mer tardive, remontée brusque, que Gironde XL (sorties horaires, maillage grossier) arrondit."""
+    """Correction de forme : sur chaque demi-marée recalée couverte par le SHOM (entre deux extrema recalés,
+    à l'heure où la déformation du temps les place), écart entre la cote observée et la cote recalée, en fraction
+    du marnage, aux instants FORME_S. Moyenne pour la montée et pour la descente, lissée et raccordée aux extrema
+    (_regulariser). Corrige ensuite la cote imposée : descente qui ralentit, basse mer tardive, remontée brusque,
+    que Gironde XL (sorties horaires, maillage grossier) arrondit."""
     zp = lisser_minute(z_parent)
     origine = pd.Timestamp("2000-01-01", tz="UTC")             # secondes depuis une origine commune (quelle que
-    t_ns = lambda idx: (pd.DatetimeIndex(idx).tz_convert("UTC") - origine).total_seconds().to_numpy()  # l'unité)
-    p = rec.paires.sort_values("heure_SHOM").reset_index(drop=True)
+    t_s = lambda idx: (pd.DatetimeIndex(idx).tz_convert("UTC") - origine).total_seconds().to_numpy()  # l'unité)
+    grille = pd.date_range(obs.index[0].ceil("10min"), obs.index[-1].floor("10min"), freq="10min")
+    ext = deformer(z_parent, rec, grille).extrema_reels.sort_values("heure_reelle").reset_index(drop=True)
     ecarts = {"montée": [], "descente": []}
-    for i in range(len(p) - 1):
-        a, b = p.iloc[i], p.iloc[i + 1]
-        if a.type == b.type or b.heure_SHOM - a.heure_SHOM > pd.Timedelta(hours=9):
+    for i in range(len(ext) - 1):
+        a, b = ext.iloc[i], ext.iloc[i + 1]
+        if a.type == b.type or b.heure_reelle - a.heure_reelle > pd.Timedelta(hours=9):
             continue
-        grille = a.heure_SHOM + (b.heure_SHOM - a.heure_SHOM) * FORME_S
-        observe = np.interp(t_ns(grille), t_ns(obs.index), obs.to_numpy())
-        d = deformer(z_parent, rec, pd.DatetimeIndex(grille))
-        recale = np.interp(t_ns(d.t_parent), t_ns(zp.index), zp.to_numpy()) + d.delta
-        bas, haut = a.niveau_SHOM, b.niveau_SHOM
+        if a.heure_reelle < obs.index[0] or b.heure_reelle > obs.index[-1]:
+            continue
+        g = pd.DatetimeIndex(a.heure_reelle + (b.heure_reelle - a.heure_reelle) * FORME_S)
+        observe = np.interp(t_s(g), t_s(obs.index), obs.to_numpy())
+        d = deformer(z_parent, rec, g)
+        recale = np.interp(t_s(d.t_parent), t_s(zp.index), zp.to_numpy()) + d.delta
+        bas, haut = a.niveau_vise, b.niveau_vise
         ecarts["montée" if haut > bas else "descente"].append((observe - recale) / (haut - bas))
-    moyenne = lambda liste: [float(x) for x in np.mean(liste, axis=0)] if len(liste) >= PAIRES_MIN else None
-    return moyenne(ecarts["montée"]), moyenne(ecarts["descente"])
+    if len(ecarts["montée"]) < PAIRES_MIN or len(ecarts["descente"]) < PAIRES_MIN:
+        return None, None
+    return _regulariser(np.mean(ecarts["montée"], axis=0), np.mean(ecarts["descente"], axis=0))
+
+
+def _regulariser(montee: np.ndarray, descente: np.ndarray):
+    """Lissage léger (moyenne glissante sur 3 instants), puis raccord aux extrema : la fin d'une demi-marée et le
+    début de la suivante reçoivent la même correction (en mètres), pour que la cote imposée reste continue.
+    Les fractions sont rapportées au marnage de chaque demi-marée, qui change de signe d'une demi-marée à l'autre."""
+    lisser = lambda x: np.concatenate([x[:1], np.convolve(x, np.ones(3) / 3, mode="valid"), x[-1:]])
+    m, d = lisser(np.asarray(montee, float)), lisser(np.asarray(descente, float))
+    # en mètres pour un marnage unitaire : montée × (+1), descente × (−1)
+    bm = 0.5 * (-d[-1] + m[0])          # basse mer : fin de descente, début de montée
+    pm = 0.5 * (m[-1] - d[0])           # pleine mer : fin de montée, début de descente
+    m = m + np.interp(FORME_S, [0, 1], [bm - m[0], pm - m[-1]])
+    d = d + np.interp(FORME_S, [0, 1], [-pm - d[0], -bm - d[-1]])
+    return [float(x) for x in m], [float(x) for x in d]
 
 
 @dataclass
@@ -245,7 +264,6 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
         lag = np.full(len(te), rec.avance_moyenne / 60)
         Ze = rec.a * ze + rec.b
     tr = te + lag                                              # heures réelles des extrema
-    cible = tr.copy()                                          # heures visées (observées) des extrema, pour la forme
     noeuds_p, noeuds_r = te, tr                                # repères de la déformation du temps
     if rec.mode == "extrema" and rec.avance_montee is not None and rec.avance_descente is not None:
         # Repères à mi-marée : Gironde XL n'a pas la même forme de marée que l'observation ; caler seulement
@@ -286,10 +304,11 @@ def deformer(z_parent: pd.Series, rec: Recalage, tau: pd.DatetimeIndex) -> Defor
     vise = Ze[k] + f * (Ze[k + 1] - Ze[k])
     if rec.mode == "extrema" and rec.forme_montee is not None and rec.forme_descente is not None:
         # Correction de forme : sur la cote seulement (le temps, donc débits et vitesses, n'est pas touché)
-        j = np.searchsorted(cible, tau_h) - 1
-        dedans = (j >= 0) & (j < len(cible) - 1)
-        j = np.clip(j, 0, len(cible) - 2)
-        s_ = (tau_h - cible[j]) / (cible[j + 1] - cible[j])
+        # demi-marées telles que la déformation du temps les place (même heure de basse mer que le temps)
+        j = np.searchsorted(tr, tau_h) - 1
+        dedans = (j >= 0) & (j < len(tr) - 1)
+        j = np.clip(j, 0, len(tr) - 2)
+        s_ = (tau_h - tr[j]) / (tr[j + 1] - tr[j])
         monte = Ze[j + 1] > Ze[j]
         frac = np.where(monte, np.interp(s_, FORME_S, rec.forme_montee), np.interp(s_, FORME_S, rec.forme_descente))
         vise = vise + np.where(dedans, frac * (Ze[j + 1] - Ze[j]), 0.0)
