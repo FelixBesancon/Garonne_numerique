@@ -124,6 +124,40 @@ class Selafin:
             return np.frombuffer(f.read(self.npoin * dt.itemsize), dt).astype(float)
 
 
+def ascii_telemac(texte: str) -> str:
+    """Texte sans accents ni caractère hors ASCII : TELEMAC affiche les titres des fichiers qu'il lit, et son
+    script Python (process.py, print_twice) les décode en UTF-8 ; un « è » écrit en latin-1 (octet 0xE8) le fait
+    planter (UnicodeDecodeError), et le calcul s'arrête."""
+    import unicodedata
+    sans = unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode("ascii")
+    return "".join(c if 32 <= ord(c) < 127 else " " for c in sans)
+
+
+def rendre_ascii(chemin) -> bool:
+    """Réécrit sur place, sans rien changer d'autre, le titre et les noms de variables d'un fichier Sélafin en
+    ASCII (même longueur). Pour les fichiers déjà écrits avec des accents. Renvoie True s'il a fallu changer."""
+    chemin = Path(chemin)
+    change = False
+    with open(chemin, "r+b") as f:
+        def corriger(position, longueur):
+            nonlocal change
+            f.seek(position)
+            brut = f.read(longueur)
+            propre = ascii_telemac(brut.decode("latin-1")).ljust(longueur)[:longueur].encode("ascii")
+            if propre != brut:
+                f.seek(position)
+                f.write(propre)
+                change = True
+        corriger(4, 72)                                       # titre (les 8 derniers caractères : SERAFIN)
+        f.seek(4 + 80 + 4)
+        nbv = int(np.frombuffer(f.read(4 + 8 + 4)[4:8], _E + "i4")[0])
+        position = 4 + 80 + 4 + 4 + 8 + 4
+        for _ in range(nbv):
+            corriger(position + 4, 32)
+            position += 4 + 32 + 4
+    return change
+
+
 def ecrire(chemin, x, y, ikle, variables, temps, valeurs, *, titre: str = "Garonne numerique",
            date_origine: datetime | None = None, nplan: int = 1, ipobo=None, double: bool = False,
            origine: tuple[int, int] | None = None) -> Path:
@@ -146,10 +180,11 @@ def ecrire(chemin, x, y, ikle, variables, temps, valeurs, *, titre: str = "Garon
     dt = _E + ("f8" if double else "f4")
     ints = lambda a: _enreg(np.asarray(a, _E + "i4").tobytes())
     reels = lambda a: _enreg(np.asarray(a, dt).tobytes())
-    entete = _enreg(f"{titre[:72]:<72}{'SERAFIND' if double else 'SERAFIN '}".encode("latin-1"))
+    titre = ascii_telemac(titre)
+    entete = _enreg(f"{titre[:72]:<72}{'SERAFIND' if double else 'SERAFIN '}".encode("ascii"))
     entete += ints([len(variables), 0])
     for nom, unite in variables:
-        entete += _enreg(f"{nom[:16]:<16}{unite[:16]:<16}".encode("latin-1"))
+        entete += _enreg(f"{ascii_telemac(nom)[:16]:<16}{ascii_telemac(unite)[:16]:<16}".encode("ascii"))
     iparam = [1, 0, origine[0], origine[1], 0, 0, nplan if nplan > 1 else 0, 0, 0, 1 if date_origine else 0]
     entete += ints(iparam)
     if date_origine:
