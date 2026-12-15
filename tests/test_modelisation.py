@@ -161,3 +161,39 @@ def test_titres_slf_sans_accents(entrees, tmp_path):
     mod.exporter(res)
     for nom in ("geometrie.slf", "bord.slf"):
         (res.dossier / nom).read_bytes()[4:84].decode("ascii")      # pas d'erreur : ASCII
+
+
+def test_echec_nettoye(entrees):
+    """Après une erreur : processus arrêtés, journal gardé dans echecs/, dossier de l'essai supprimé."""
+    import subprocess, time
+    m, f, _ = entrees
+    res = mod.calculer(m, f, "essai", 9)
+    mod.exporter(res)
+    d = res.dossier
+    (d / "calcul.log").write_text("ITERATION 0\nTraceback (most recent call last):\nUnicodeDecodeError: ...\n")
+    p = subprocess.Popen(["setsid", "sleep", "300"])                 # un faux calcul, dans son propre groupe
+    (d / "calcul.pid").write_text(str(p.pid))
+    assert mod.suivi(d)["etat"] == "erreur"
+    garde = mod.nettoyer_echec(d)
+    time.sleep(0.3)
+    assert p.poll() is not None                                       # processus arrêté
+    assert not d.exists() and garde.exists() and garde.parent.name == "echecs"
+    assert "UnicodeDecodeError" in garde.read_text()
+
+
+def test_suivi_sans_fausse_erreur(entrees):
+    """Un calcul qui tourne et dont le journal contient « ERROR » (compilation) reste « en cours » ; arrêté sans
+    fin normale, il est en erreur ; arrêté avec sa fin normale, il est terminé."""
+    import subprocess, time
+    m, f, _ = entrees
+    res = mod.calculer(m, f, "essai", 9)
+    mod.exporter(res)
+    d = res.dossier
+    (d / "calcul.log").write_text("gfortran -Werror ... 0 ERRORS\n ZSTAR= 0.0 IPLAN= 1\n")
+    p = subprocess.Popen(["setsid", "sleep", "300"])
+    (d / "calcul.pid").write_text(str(p.pid))
+    assert mod.suivi(d)["etat"] == "en cours"
+    p.terminate(); p.wait(); time.sleep(0.2)
+    assert mod.suivi(d)["etat"] == "erreur"
+    (d / "calcul.log").write_text("ITERATION 6480\nCORRECT END OF RUN\n")
+    assert mod.suivi(d)["etat"] == "terminé"

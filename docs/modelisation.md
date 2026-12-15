@@ -73,6 +73,13 @@ Le bouton « Lancer l'essai » exécute `lancer.sh`, qui charge l'environnement 
 ou le navigateur est fermé. L'avancement se lit dans `calcul.log` : il s'affiche tout seul sous les boutons
 (mis à jour toutes les 30 s), dans la section 6 du notebook, ou par `tail -f calcul.log` dans un terminal.
 
+Un essai est **en erreur** seulement si son calcul ne tourne plus sans avoir écrit sa fin normale
+(`CORRECT END OF RUN`), ou si le script Python de TELEMAC a planté (`Traceback`). Les mots « ERROR » ou
+« ARRET » seuls ne suffisent pas : la compilation du Fortran en écrit sans qu'il y ait d'erreur. En cas
+d'erreur, le notebook arrête tous les processus du calcul (`lancer.sh` les lance dans un groupe à part,
+`setsid`), garde une copie de `calcul.log` dans `exports/4_modelisation/echecs/` et supprime le dossier de
+l'essai (`chaine.nettoyer_echec`).
+
 ## Pousser un dépôt sur Lisos
 
 Les commandes sont dans le rapport du dépôt : copier le dossier dans le clone du dépôt GitLab de l'étude,

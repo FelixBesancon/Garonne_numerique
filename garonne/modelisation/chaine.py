@@ -317,7 +317,8 @@ def _lancer_sh(res: Resultat) -> str:
     return ("#!/bin/bash\n# Lance l'essai TELEMAC-3D en arrière-plan sur 4 cœurs (Garonne numérique, étape 4).\n"
             "# Suivre l'avancement : tail -f calcul.log   (Ctrl+C arrête l'affichage, pas le calcul)\n"
             "cd \"$(dirname \"$0\")\"\n" + ENV_TELEMAC.format(hometel=hometel)
-            + f"nohup telemac3d.py --ncsize 4 {res.nom_cas} > calcul.log 2>&1 &\n"
+            # setsid : le calcul (et ses processus MPI) forme un groupe à lui, qu'on peut arrêter d'un coup
+            + f"setsid nohup telemac3d.py --ncsize 4 {res.nom_cas} > calcul.log 2>&1 < /dev/null &\n"
             "echo $! > calcul.pid\n"
             "echo \"Calcul lancé (processus $(cat calcul.pid)). Suivi : tail -f $(pwd)/calcul.log\"\n")
 
@@ -426,6 +427,67 @@ def lancer_essai(dossier: Path) -> str:
     return (sortie.stdout + sortie.stderr).strip()
 
 
+def arreter(dossier: Path) -> None:
+    """Arrête un essai en cours : tout le groupe de processus lancé par lancer.sh (telemac3d.py, mpirun et les
+    4 processus de calcul), puis, pour les essais lancés avant setsid, ce qui tourne encore sur ce fichier .cas."""
+    import signal
+    dossier = Path(dossier)
+    pid_fichier = dossier / "calcul.pid"
+    if pid_fichier.exists():
+        try:
+            pid = int(pid_fichier.read_text().strip())
+            try:
+                os.killpg(pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGTERM)
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass
+    cas = next(dossier.glob("t3d_*.cas"), None)
+    if cas is not None:
+        subprocess.run(["pkill", "-f", str(dossier)], capture_output=True)
+        subprocess.run(["pkill", "-f", cas.name], capture_output=True)
+
+
+def calcul_en_vie(dossier: Path) -> bool | None:
+    """True si le calcul lancé par lancer.sh tourne encore, False s'il est arrêté, None si on ne sait pas."""
+    pid_fichier = Path(dossier) / "calcul.pid"
+    if not pid_fichier.exists():
+        return None
+    try:
+        pid = int(pid_fichier.read_text().strip())
+    except ValueError:
+        return None
+    groupe = subprocess.run(["pgrep", "-g", str(pid)], capture_output=True)       # tout le groupe (setsid)
+    if groupe.returncode == 0:
+        return True
+    try:
+        os.kill(pid, 0)                                                            # essais lancés sans setsid
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def nettoyer_echec(dossier: Path) -> Path | None:
+    """Après une erreur : arrête le calcul, garde une copie du journal dans <exports>/4_modelisation/echecs/,
+    puis supprime le dossier de l'essai et ses sous-dossiers. Renvoie le chemin du journal gardé."""
+    dossier = Path(dossier)
+    arreter(dossier)
+    garde = None
+    journal = dossier / "calcul.log"
+    if journal.exists():
+        echecs = dossier.parent.parent / "echecs"
+        echecs.mkdir(parents=True, exist_ok=True)
+        garde = echecs / f"{dossier.name}_{datetime.now():%Y%m%d_%H%M%S}.log"
+        shutil.copy(journal, garde)
+    shutil.rmtree(dossier, ignore_errors=True)
+    zip_ = dossier.with_suffix(".zip")
+    if zip_.exists():
+        zip_.unlink()
+    return garde
+
+
 def suivi(dossier: Path) -> dict:
     """Avancement d'un essai, d'après calcul.log : pas atteint, pourcentage, fin, erreur."""
     dossier = Path(dossier)
@@ -437,7 +499,11 @@ def suivi(dossier: Path) -> dict:
     pas = [int(m) for m in re.findall(r"ITERATION\s+(\d+)", texte)]
     dernier = max(pas) if pas else 0
     fini = "CORRECT END OF RUN" in texte.upper() or "MY WORK IS DONE" in texte.upper()
-    erreur = any(m in texte.upper() for m in ("PLANTE", "ERROR", "ARRET", "STOP 1"))
+    # Erreur : le calcul ne tourne plus sans avoir écrit sa fin normale, ou le script Python de TELEMAC a planté
+    # (Traceback : le calcul peut rester bloqué). Les mots « ERROR » ou « ARRET » seuls ne suffisent pas : la
+    # compilation du Fortran, au début, en écrit sans qu'il y ait d'erreur.
+    vivant = calcul_en_vie(dossier)
+    erreur = "TRACEBACK" in texte.upper() or (not fini and vivant is False)
     extrait = "\n".join(texte.splitlines()[-15:])
     if "UnicodeDecodeError" in texte:
         erreur = True
