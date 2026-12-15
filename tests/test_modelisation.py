@@ -4,6 +4,7 @@ Lancer depuis la racine du dépôt : `python -m pytest tests -q`
 """
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -138,3 +139,25 @@ def test_essai_court_sorties_et_estimation(entrees):
     assert mod.avis_pas(m, 2 * pas)[0] == ctl.ATTENTION
     e5, e10 = mod.estimation(m, court, pas, 5), mod.estimation(m, court, pas, 10)
     assert e5["sorties"] > e10["sorties"] and e5["mo"] > e10["mo"] and e5["minutes"] == e10["minutes"]
+
+
+def test_titres_slf_sans_accents(entrees, tmp_path):
+    """TELEMAC décode en UTF-8 les titres qu'il affiche : un « è » en latin-1 le fait planter. Titres écrits en
+    ASCII, et ceux des exports antérieurs corrigés sur place à l'export du modèle."""
+    from garonne.telemac import selafin
+    assert selafin.ascii_telemac("Ambès, postes 501 à 512") == "Ambes, postes 501 a 512"
+    chemin = selafin.ecrire(tmp_path / "t.slf", [0, 1, 0], [0, 0, 1], [[0, 1, 2]], [("FOND", "M")], [0.0],
+                            [[np.zeros(3)]], titre="Garonne numérique : Ambès")
+    assert selafin.Selafin.ouvrir(chemin).titre.startswith("Garonne numerique : Ambes")
+    brut = chemin.read_bytes()                                  # simuler un ancien fichier, titre en latin-1
+    ancien = brut[:4] + "Garonne numérique : Ambès".ljust(72).encode("latin-1") + brut[76:]
+    chemin.write_bytes(ancien)
+    assert selafin.rendre_ascii(chemin) is True
+    s = selafin.Selafin.ouvrir(chemin)
+    assert s.titre.startswith("Garonne numerique : Ambes") and s.npoin == 3
+    assert selafin.rendre_ascii(chemin) is False
+    m, f, _ = entrees
+    res = mod.calculer(m, f, "essai", 9)
+    mod.exporter(res)
+    for nom in ("geometrie.slf", "bord.slf"):
+        (res.dossier / nom).read_bytes()[4:84].decode("ascii")      # pas d'erreur : ASCII

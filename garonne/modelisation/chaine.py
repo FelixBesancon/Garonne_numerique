@@ -33,6 +33,7 @@ from garonne import config, controles as ctl, exports
 from garonne.controles import ATTENTION, BLOQUANT, OK, Controle
 from garonne.telemac import bord as bord_mod
 from garonne.telemac import frontieres as cli
+from garonne.telemac import selafin
 from garonne.telemac.selafin import Selafin
 
 VERSION_GABARIT = "1"
@@ -359,6 +360,8 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     shutil.copy(res.maillage.chemin("geometrie.slf"), d / "geometrie.slf")
     shutil.copy(res.maillage.chemin("conditions.cli"), d / "conditions.cli")
     shutil.copy(res.forcages.chemin("bord.slf"), d / "bord.slf")
+    for slf in ("geometrie.slf", "bord.slf"):              # titres sans accents (exports antérieurs) : voir
+        selafin.rendre_ascii(d / slf)                       # selafin.ascii_telemac
     shutil.copytree(USER_FORTRAN, d / "user_fortran", dirs_exist_ok=True)
     fichiers = {"cas": res.nom_cas, "geometrie": "geometrie.slf", "cli": "conditions.cli", "bord": "bord.slf",
                 "fortran": "user_fortran/user_mesh_transf.f", "rapport": exports.RAPPORT}
@@ -435,6 +438,11 @@ def suivi(dossier: Path) -> dict:
     dernier = max(pas) if pas else 0
     fini = "CORRECT END OF RUN" in texte.upper() or "MY WORK IS DONE" in texte.upper()
     erreur = any(m in texte.upper() for m in ("PLANTE", "ERROR", "ARRET", "STOP 1"))
+    extrait = "\n".join(texte.splitlines()[-15:])
+    if "UnicodeDecodeError" in texte:
+        erreur = True
+        extrait = ("TELEMAC n'a pas pu afficher un texte accentué (titre d'un fichier .slf). Réexporter le modèle "
+                   "avec la version à jour de Garonne numérique (titres sans accents).\n" + extrait)
     etat = "terminé" if fini else ("erreur" if erreur else "en cours")
     return dict(etat=etat, pas=dernier, nb_pas=nb_pas, pourcentage=100.0 * dernier / nb_pas if nb_pas else 0.0,
-                fin=fini, extrait="\n".join(texte.splitlines()[-15:]))
+                fin=fini, extrait=extrait)
