@@ -189,6 +189,7 @@ une **simulation de Gironde XL qui couvre la période** (fichiers 2D et 3D) dans
    du 09/09/2026 sont proposées.
 4. Cliquer sur **« Calculer l'aperçu »** : contrôles, niveaux au marégraphe (Gironde XL brut, recalé,
    SHOM) et débits aux sections s'affichent. Rien n'est écrit.
+4bis. Garder **« Vent et pression de Gironde XL »** cochée (le vent que Gironde XL a utilisé, uniforme sur la zone, à l'heure réelle) ; la décocher pour un calcul sans vent.
 5. Si les contrôles conviennent, **« Exporter ces forçages »**, puis ouvrir le **📊 Rapport**.
 
 **Ce que vérifient les contrôles** : la simulation couvre la période, le recalage a trouvé assez de

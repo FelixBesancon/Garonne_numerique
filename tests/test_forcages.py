@@ -441,3 +441,15 @@ def test_objectif_tension(donnees, monkeypatch):
     fch.exporter(bon)
     man = exports.ouvrir(bon.dossier).manifeste
     assert man["objectif"] == "tension" and {e["type"] for e in man["etales"]} == {"PM", "BM"}
+
+
+def test_convention_du_vent():
+    """Direction d'où vient le vent (convention du fichier texte de Gironde XL et d'Open-Meteo)."""
+    import numpy as np
+    import pandas as pd
+    from garonne.forcages import chaine as ch
+    met = pd.DataFrame({"vent_x": [0.0, -4.0, 3.0], "vent_y": [-5.0, 0.0, 0.0]},
+                       index=pd.date_range("2026-09-09", periods=3, freq="h", tz="UTC"))
+    v, d = ch.vitesse_direction(met)
+    assert np.allclose(v, [5, 4, 3])
+    assert np.allclose(d, [0, 90, 270])      # vers le sud : du nord ; vers l'ouest : de l'est ; vers l'est : de l'ouest
