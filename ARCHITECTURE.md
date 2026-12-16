@@ -35,7 +35,7 @@ numéros (organisation du 11/12/2026).
 
 | N° | Notebook | Part de | Livrable |
 |---|---|---|---|
-| 0 | `0_socle/construction_socle` | fichiers .xyz téléchargés de Giros | le **socle** des levés (à refaire après chaque téléchargement) |
+| 0 | `0_socle/0_socle` | archives .zip téléchargées de Giros | le **socle** des levés (une fois à l'installation ; Vigie prend le relais) |
 | 1 | `1_bathymetrie/1_fond_a_date` | levés socle Giros et Vigie | un **fond** : grille de 5 m à une date |
 | 2 | `2_maillage/2_maillage` | un fond | un **maillage** TELEMAC pour une zone |
 | 3 | `3_forcages/3_forcages` | un maillage et une période | des **forçages** : bords, météo, recalage SHOM |
@@ -144,7 +144,7 @@ garonne-numerique/
 │   ├── maillage.md              étape 2 : domaine, finesse, triangulation, fond aux nœuds, contrôles
 │   ├── forcages.md              étape 3 : simulation Gironde XL nécessaire, recalage SHOM, conditions aux sections
 │   └── historique.md            versions du modèle Ambès, décisions prises
-├── 0_socle/                     construction_socle.ipynb, corrections_giros.csv (rarement)
+├── 0_socle/                     0_socle.ipynb, corrections_giros.csv (rarement)
 ├── 1_bathymetrie/               1_fond_a_date.ipynb
 │   └── etudes/                  notebooks d'étude ponctuels (voir section 2.3) : etude_masquage_generaux
 ├── 2_maillage/                  2_maillage.ipynb

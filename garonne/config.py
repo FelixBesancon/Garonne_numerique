@@ -53,6 +53,7 @@ ETAPES = {
 # Dossiers des entrées : ce qu'on dépose (ou que le projet télécharge), jamais modifié par les calculs
 ENTREES = {
     "giros": "entrees/giros",
+    "giros_telechargements": "entrees/giros_telechargements",   # les .zip de Giros, déposés tels quels
     "gironde_xl_geometrie": "entrees/gironde_xl/geometrie",
     "gironde_xl_simulations": "entrees/gironde_xl/simulations",
     "shom": "entrees/shom",

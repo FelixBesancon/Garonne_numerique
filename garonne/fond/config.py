@@ -27,10 +27,10 @@ DOSSIER_REFERENTIELS = RACINE_PROJET / "referentiels"
 DOSSIER_TRAVAIL = config_projet.dossier_etape("fonds")
 
 # Socle : les levés de la plateforme Giros (chenal, souilles, généraux, historique depuis 2022),
-# construit par 0_socle/construction_socle.ipynb (<données>/exports/0_socle). Lu en LECTURE SEULE par
+# construit par 0_socle/0_socle.ipynb (<données>/exports/0_socle). Lu en LECTURE SEULE par
 # l'assemblage.
 DOSSIER_SOCLE = Path(config_projet.reglage("GARONNE_SOCLE") or config_projet.dossier_etape("socle")).expanduser()
-# Fichiers .xyz de Giros, tels que téléchargés (entrée de construction_socle)
+# Fichiers .xyz de Giros, tels que téléchargés (entrée de 0_socle, rangés par son bouton « Ranger »)
 DOSSIER_GIROS_BRUT = Path(config_projet.reglage("GARONNE_GIROS_BRUT") or config_projet.dossier_entree("giros")).expanduser()
 # Ancien socle (base Parquet du projet précédent), gardé pour comparaison. LECTURE SEULE.
 DOSSIER_SOCLE_ANCIEN = Path(config_projet.reglage("GARONNE_SOCLE_ANCIEN", "~/data/parquet-bathy")).expanduser()

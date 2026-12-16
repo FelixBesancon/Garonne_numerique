@@ -76,7 +76,7 @@ réglages) et un `rapport.html` (lisible sans Jupyter).
 ```
 garonne-numerique/
 ├── README.md, DEMARRAGE.md, ARCHITECTURE.md
-├── 0_socle/         construction du socle des levés Giros (à refaire après chaque téléchargement)
+├── 0_socle/         rangement des téléchargements Giros et socle des levés (une fois à l'installation)
 ├── 1_bathymetrie/   1_fond_a_date : le fond à une date (+ etudes/ : études ponctuelles)
 ├── 2_maillage/      2_maillage : le maillage TELEMAC d'une zone
 ├── 3_forcages/      3_forcages : marée et courants aux limites, recalés sur le SHOM

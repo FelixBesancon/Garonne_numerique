@@ -118,9 +118,12 @@ réglage de masquage. Elle ne produit pas de fond et ne valide pas un modèle.
 
 ### Étape 0 : reconstruire le socle Giros
 
-Après un nouveau téléchargement des fichiers de Giros : `0_socle/construction_socle.ipynb`
-(*Run → Run All Cells*, quelques minutes). Si le socle manque, le notebook 1 s'arrête et le rappelle.
-Le socle est entièrement reconstruit. Les choix manuels (zone, date, exclusion d'un fichier) se font
+Une fois à l'installation (puis seulement si Giros a des levés absents de Vigie) : `0_socle/0_socle.ipynb`
+(*Run → Run All Cells*, puis trois boutons : « Ranger les téléchargements », « 1. Analyser les fichiers »,
+« 2. Construire le socle »). Les archives `.zip` de Giros se déposent telles quelles dans
+`entrees/giros_telechargements/`. Si le socle manque, le notebook 1 s'arrête et le rappelle.
+Le socle est entièrement reconstruit ; le rapport (contrôles, nouveaux levés, corrections, couverture) s'affiche
+dans le notebook. Les choix manuels (zone, date, exclusion d'un fichier) se font
 dans `0_socle/corrections_giros.csv`, jamais dans le socle.
 
 ## Étape 2 : maillage (`2_maillage/2_maillage.ipynb`)
