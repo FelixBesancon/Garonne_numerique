@@ -143,6 +143,7 @@ class Site:
     indicateurs_parent: dict | None
     verdict: str
     raisons: list = field(default_factory=list)
+    pistes: list = field(default_factory=list)
 
 
 def indicateurs(modele: pd.Series, obs: pd.Series) -> dict:
@@ -180,6 +181,59 @@ def juger(ind: dict, ext: pd.DataFrame, seuils: dict) -> tuple[str, list[str]]:
         if pire_t > seuils["ecart_heure_min"]:
             raisons.append(f"écart d'heure jusqu'à {pire_t:.0f} min > {seuils['ecart_heure_min']:.0f} min")
     return (A_REVOIR if raisons else FAVORABLE), raisons
+
+
+
+FLOT_H = 2.5      # fenêtre « début du flot » après chaque basse mer observée
+
+
+def pistes(niveaux: pd.DataFrame, ext: pd.DataFrame, ind: dict, seuils: dict, debut, fin) -> list[str]:
+    """Réglages à revoir quand le verdict est « à revoir », d'après la forme des écarts (diagnostic simple,
+    à confirmer en regardant les courbes). Une liste vide si rien ne ressort."""
+    if not np.isfinite(ind.get("rmse_m", np.nan)):
+        return []
+    out = []
+    types = set(ext.type) if len(ext) else set()
+    if not {"PM", "BM"} <= types:
+        out.append("Allonger l'essai (étape 4, curseur « Durée de l'essai ») pour qu'il contienne une pleine et une "
+                   "basse mer après la chauffe.")
+    periode = niveaux[(niveaux.index >= debut) & (niveaux.index <= fin)].dropna(subset=["modele", "shom"])
+    d = periode.modele - periode.shom
+    if len(d) and (d ** 2).sum() > 0:
+        carres = d ** 2
+        # part de l'écart concentrée au début du flot (juste après les basses mers observées)
+        bm = ext[ext.type == "BM"].heure_SHOM if len(ext) else []
+        flot = pd.Series(False, index=d.index)
+        for h in bm:
+            flot |= (d.index >= h) & (d.index <= h + pd.Timedelta(hours=FLOT_H))
+        part_flot = float(carres[flot].sum() / carres.sum()) if flot.any() else 0.0
+        part_biais = ind["biais_m"] ** 2 / ind["rmse_m"] ** 2 if ind["rmse_m"] > 0 else 0.0
+        if part_flot > 0.5:
+            sens = "en retard" if d[flot].mean() < 0 else "en avance"
+            out.append(f"{part_flot:.0%} de l'écart se trouve au début du flot (dans les {FLOT_H:g} h après les basses "
+                       f"mers) : le calcul monte {sens} sur le SHOM. Regarder d'abord le rapport des forçages "
+                       "(étape 3) : si la courbe « recalé - SHOM » montre déjà ce creux, c'est le recalage ; sinon, "
+                       + ("essayer un frottement plus faible (ks 3 mm au lieu de 7, étape 4)." if sens == "en retard"
+                          else "essayer un frottement plus fort (ks 10 à 15 mm, étape 4)."))
+        if abs(ind["biais_m"]) > 0.05 and part_biais > 0.5:
+            sens = "trop haut" if ind["biais_m"] > 0 else "trop bas"
+            out.append(f"Le calcul est {sens} en moyenne ({ind['biais_m']:+.2f} m) : vérifier le recalage des niveaux "
+                       "(étape 3, mode « pleines et basses mers ») et la référence verticale du marégraphe.")
+    if {"PM", "BM"} <= types:
+        av = ext.avance_min
+        if av.abs().max() > seuils["ecart_heure_min"] and ((av > 0).all() or (av < 0).all()):
+            sens = "en avance" if av.mean() > 0 else "en retard"
+            out.append(f"La marée du calcul est régulièrement {sens} ({av.mean():+.0f} min en moyenne) : revoir le "
+                       "recalage en heure (étape 3) ou le frottement (plus faible si en retard, plus fort si en avance).")
+        bms = ext[ext.type == "BM"].ecart_niveau_m
+        if len(bms) and bms.abs().max() > seuils["ecart_niveau_m"]:
+            sens = "trop hautes" if bms.mean() > 0 else "trop basses"
+            out.append(f"Les basses mers sont {sens} : vérifier le fond près du marégraphe (étape 1, levés récents) "
+                       "et le maillage des bancs (étape 2, préréglage Fin), puis le frottement.")
+    if out and ind["rmse_m"] <= seuils["rmse_m"] * 1.3:
+        out.append("L'écart reste proche du seuil : on peut aussi lancer le calcul complet (étape 5, voyant orange) "
+                   "après avoir regardé les courbes.")
+    return out
 
 
 # ---------------------------------------------------------------- calcul
@@ -271,7 +325,8 @@ def calculer(essai: exports.Export, seuils: dict | None = None, avec_parent: boo
         ext = extrema_apparies(niveaux.modele, obs, debut, fin) if len(obs) else pd.DataFrame(
             columns=["type", "heure_modele", "heure_SHOM", "niveau_modele", "niveau_SHOM", "avance_min", "ecart_niveau_m"])
         verdict, raisons = juger(ind, ext, seuils)
-        res.sites.append(Site(n, niveaux, ext, ind, ind_parent, verdict, raisons))
+        conseils = pistes(niveaux, ext, ind, seuils, debut, fin) if verdict == A_REVOIR else []
+        res.sites.append(Site(n, niveaux, ext, ind, ind_parent, verdict, raisons, conseils))
     res.controles = controler(res, s)
     return res
 
@@ -388,6 +443,9 @@ def rapport_html(res: Resultat) -> str:
     sections = ""
     for x in res.sites:
         raisons = ("<p>" + " ; ".join(escape(r) for r in x.raisons) + "</p>") if x.raisons else ""
+        if x.pistes:
+            raisons += ("<p><b>Réglages à revoir</b></p><ul>" + "".join(f"<li>{escape(c)}</li>" for c in x.pistes)
+                        + "</ul>")
         sections += (f"<h2>{VOYANTS_VERDICT[x.verdict]} {escape(x.nom)} : {escape(x.verdict)}</h2>{raisons}"
                      f"<img style='max-width:100%' src='{_png(figure_site(res, x))}'>"
                      f"<h3>Pleines et basses mers</h3>{_tableau_extrema(x)}")
@@ -426,7 +484,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
         description=f"Validation : {m.get('description', res.essai.dossier.name)}",
         verdict=res.verdict, empreinte_modele=m.get("empreinte_modele"),
         periode_utc=[res.debut.isoformat(), res.fin.isoformat()],
-        sites={x.nom: dict(verdict=x.verdict, raisons=x.raisons, **{k: (None if not np.isfinite(v) else round(v, 4))
+        sites={x.nom: dict(verdict=x.verdict, raisons=x.raisons, pistes=x.pistes, **{k: (None if not np.isfinite(v) else round(v, 4))
                                                                      for k, v in x.indicateurs.items() if k != "n"},
                            points=x.indicateurs["n"], pleines_mers=int((x.extrema.type == "PM").sum()) if len(x.extrema) else 0,
                            basses_mers=int((x.extrema.type == "BM").sum()) if len(x.extrema) else 0)

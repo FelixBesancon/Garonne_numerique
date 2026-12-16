@@ -23,7 +23,7 @@ essai court, elle s'arrête à la fin du calcul.
 | Indicateur | Définition |
 |---|---|
 | Biais | moyenne de essai - SHOM (positif : l'essai est trop haut) |
-| RMSE | racine de la moyenne des carrés de essai - SHOM |
+| RMSE | racine de la moyenne des carrés de essai - SHOM : l'écart « typique », toujours positif ; un retard du flot de quelques minutes, sur une montée de 2 m/h, suffit à le faire monter |
 | Corrélation | entre les deux séries, aux sorties de l'essai (toutes les 10 min par défaut) |
 | Écart de cote | à chaque pleine et basse mer, cote de l'essai - cote observée |
 | Écart d'heure | à chaque pleine et basse mer, heure SHOM - heure de l'essai (positif : l'essai est en avance) |
@@ -44,6 +44,21 @@ frottement, pas de temps, couches). Le calcul complet du même modèle (étape 5
 validé » vert. La validation d'un essai est rangée dans `exports/4_essai/validations/`, celle d'un calcul
 complet dans `exports/5_modelisation/validations/`. Après l'export, l'**essai est allégé** : seuls son
 rapport, son manifeste, son fichier de calcul et son journal restent (ses résultats ont servi).
+
+## Réglages à revoir
+
+Quand le verdict est « à revoir », la validation propose des pistes d'après la forme des écarts (dans le
+notebook, sous le verdict, et dans le rapport). C'est un diagnostic simple, à confirmer en regardant les
+courbes :
+
+| Ce qui ressort | Piste |
+|---|---|
+| plus de la moitié de l'écart dans les 2 h 30 après les basses mers | début du flot en retard (ou en avance) : vérifier d'abord la courbe « recalé - SHOM » du rapport des forçages ; sinon, frottement plus faible (ou plus fort) |
+| biais de plus de 5 cm qui fait l'essentiel de la RMSE | recalage des niveaux (étape 3) et référence verticale du marégraphe |
+| toutes les pleines et basses mers décalées dans le même sens, au-delà du seuil | recalage en heure (étape 3) ou frottement |
+| basses mers trop hautes ou trop basses, au-delà du seuil | fond près du marégraphe (étape 1), maillage des bancs (étape 2), puis frottement |
+| pas de pleine ou de basse mer | essai plus long |
+| RMSE à moins de 30 % au-dessus du seuil | le calcul complet peut aussi être lancé (voyant orange), après lecture des courbes |
 
 ## Contrôles
 

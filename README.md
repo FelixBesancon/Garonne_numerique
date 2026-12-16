@@ -21,8 +21,12 @@ prêt à lancer sur Lisos, pour n'importe quelle zone de l'estuaire :
 2. construire **un maillage** fin sur une zone (un ou plusieurs postes, un tronçon de chenal) ;
 3. préparer **les forçages** : marée et courants aux limites de la zone, recalés sur les
    marégraphes du SHOM, et météo ;
-4. générer **un modèle d'essai**, puis, une fois validé, **un dépôt GitLab** à lancer sur Lisos ;
-5. **valider** les niveaux simulés contre les marégraphes.
+4. lancer **un essai** court sur le hub et le **valider** contre les marégraphes ;
+5. faire **le calcul complet**, sur le hub ou sur Lisos, le valider, et l'envoyer si besoin à
+   Tension d'amarres.
+
+Quel parcours selon l'étude (poste pour Tension d'amarres, zone libre, estuaire complet) :
+[DEMARRAGE.md, section 8](DEMARRAGE.md#8-le-parcours--quels-notebooks-dans-quel-ordre).
 
 Le parcours reprend les réglages mis au point sur le modèle local d'Ambès (postes 501, 511 et 512),
 validé en décembre 2026 : pleines et basses mers à moins de 17 min et 10 cm du marégraphe du Marquis

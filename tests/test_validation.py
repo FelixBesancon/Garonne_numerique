@@ -141,3 +141,25 @@ def test_envoi_vers_tension(essai, tmp_path, monkeypatch):
     assert [x["essai"] for x in echanges.simulations_envoyees()] == [calcul.id]
     echanges.envoyer_simulation(calcul)                                  # un nouvel envoi remplace le précédent
     assert len(list((tmp_path / "echanges" / "simulations").glob("gn2d_*.json"))) == 1
+
+def test_pistes_retard_du_flot():
+    """Écart concentré juste après les basses mers, calcul en retard : la piste parle du début du flot et d'un
+    frottement plus faible ; une RMSE proche du seuil autorise le calcul complet."""
+    import numpy as np
+    import pandas as pd
+    from garonne.validation import chaine as val
+    t = pd.date_range("2026-09-09 12:00", "2026-09-10 03:00", freq="10min", tz="UTC")
+    h = (t - t[0]).total_seconds() / 3600
+    shom = np.asarray(2.6 - 2.4 * np.cos(2 * np.pi * h / 12.42))
+    modele = shom.copy()
+    bm = [t[0], t[0] + pd.Timedelta(hours=12.42)]
+    for b in bm:
+        dedans = (t >= b) & (t <= b + pd.Timedelta(hours=2))
+        modele[dedans] -= 0.35
+    niveaux = pd.DataFrame({"modele": modele, "shom": shom}, index=t)
+    ext = pd.DataFrame(dict(type=["BM", "PM", "BM"], heure_SHOM=[bm[0], t[0] + pd.Timedelta(hours=6.2), bm[1]],
+                            avance_min=[-3, 1, -4], ecart_niveau_m=[0.03, -0.04, 0.07]))
+    ind = val.indicateurs(niveaux.modele, niveaux.shom)
+    p = val.pistes(niveaux, ext, ind, val.SEUILS_DEFAUT, t[0], t[-1])
+    assert any("début du flot" in x and "ks 3 mm" in x for x in p), p
+    assert not any("trop haut" in x or "trop bas" in x for x in p)

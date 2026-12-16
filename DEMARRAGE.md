@@ -237,10 +237,40 @@ Chaque notebook se termine par une cellule **« Et ensuite ? »** qui dit commen
 quel notebook ouvrir après. S'il manque quelque chose (socle, clé, géométrie, fond…), le notebook
 s'arrête dès la préparation avec un message qui dit quoi faire.
 
-**Pour une étude au poste avec Tension d'amarres** : forçages avec l'objectif « Tension d'amarres »
-(étape 3) ; essai et validation (étape 4, environ 10 min de calcul à Ambès) ; si le verdict est favorable,
-calcul complet de la période sur le hub, validation, puis **« Envoyer vers Tension d'amarres »** (étape 5). Les fichiers vont dans `~/data/echanges/simulations/`,
-où Tension d'amarres les lit. Détail : [docs/echanges.md](docs/echanges.md).
+### Quel parcours pour quelle étude ?
+
+Tout part du même parcours ; seuls quelques choix changent selon le but. Repérer son cas, puis suivre
+la ligne.
+
+| Mon but | Étape 2 : maillage | Étape 3 : objectif des forçages | Étape 4 | Étape 5 |
+|---|---|---|---|---|
+| **Courants au poste pour Tension d'amarres** | la zone du poste (ex. Ambès), préréglage Standard ou Fin | **Tension d'amarres** (24 h au moins) | essai, puis validation | calcul complet **sur le hub**, validation, puis **« Envoyer vers Tension d'amarres »** |
+| **Étude libre d'une zone** (un tronçon, un chenal) | la zone | Étude libre | essai, puis validation | calcul complet sur le hub, ou dépôt Lisos si c'est long |
+| **Estuaire complet** | Estuaire complet | Étude libre | essai court, puis validation | **dépôt Lisos** (trop lourd pour le hub) |
+| **Refaire un calcul déjà éprouvé** (même zone, mêmes réglages, autre date) | maillage existant | selon le but | *peut être sauté* | cocher **« Modèle déjà éprouvé »** |
+
+Une **étude qui se répète chaque jour** (comme Gironde XL) n'est pas encore possible : elle est à
+l'étude.
+
+**Exemple pas à pas : les courants au poste 511 pour Tension d'amarres**
+
+1. `2_maillage` : zone « Ambès, postes 501 à 512 », exporter (une seule fois : le maillage resservira).
+2. `3_forcages` : objectif **Tension d'amarres**, le maillage d'Ambès, la simulation de Gironde XL
+   de la date, la période (début, durée), puis « Calculer l'aperçu » et « Exporter ces forçages ».
+3. `4_essai` : les mêmes maillage et forçages, « 1. Préparer l'essai », « 2. Lancer l'essai »
+   (environ 20 min à Ambès ; la barre avance seule). À la fin, section 5 : « ↻ Actualiser »,
+   « Calculer la validation », « Exporter cette validation ».
+4. Si le verdict est 🟢 (ou 🟠 après lecture du rapport) : `5_modelisation`, **les mêmes** maillage,
+   forçages, frottement et pas de calcul (le voyant « Essai validé » doit être vert ou orange),
+   « 1. Préparer le modèle », « Lancer le calcul complet ».
+5. À la fin, section 5 de `5_modelisation` : validation, export, puis **« Envoyer vers Tension
+   d'amarres »**. Les fichiers vont dans `~/data/echanges/simulations/`, où Tension d'amarres les lit
+   ([docs/echanges.md](docs/echanges.md)).
+
+**Lire un verdict de validation** : 🟢 le modèle colle au marégraphe ; 🟠 un seuil est dépassé (le
+rapport dit lequel : souvent un retard du début du flot, juste après la basse mer) ; ⚪ pas
+d'observation à comparer. Un 🟠 n'empêche pas le calcul complet : il demande de regarder les courbes
+avant.
 
 Les notebooks du dossier `1_bathymetrie/etudes/` sont des **études ponctuelles** d'un réglage : ils ne
 font pas partie du parcours.
