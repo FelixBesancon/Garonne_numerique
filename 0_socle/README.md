@@ -1,4 +1,4 @@
-# 0_socle : socle des levés Giros
+# 0 · Socle des levés
 
 | Fichier | Rôle |
 |---|---|

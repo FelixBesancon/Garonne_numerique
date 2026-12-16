@@ -1,4 +1,4 @@
-# 5. Modélisation
+# 5 · Modélisation
 
 Notebook `5_modelisation.ipynb` : le **calcul complet** d'un modèle déjà essayé à l'étape 4 (mêmes maillage,
 forçages, frottement et pas de calcul), sur le hub ou en dépôt Lisos, puis la validation du calcul contre
