@@ -92,7 +92,8 @@ notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer o
 ```
 ~/data/garonne_numerique/
 ├── entrees/                   ce qu'on dépose (ou que le projet télécharge)
-│   ├── giros/                 les fichiers .xyz de Giros, tels que téléchargés (étape 5)
+│   ├── giros_telechargements/ les .zip téléchargés de Giros, à ranger (étape 5)
+│   ├── giros/                 les fichiers .xyz de Giros, rangés par le notebook 0 (étape 5)
 │   ├── gironde_xl/
 │   │   ├── geometrie/         la géométrie de Gironde XL (étape 6)
 │   │   └── simulations/       les simulations de Gironde XL de chaque période (étape 7)
@@ -104,7 +105,7 @@ notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer o
 Pour créer tous ces dossiers d'un coup (sinon, les notebooks les créent eux-mêmes) :
 
 ```bash
-mkdir -p ~/data/garonne_numerique/entrees/{giros,gironde_xl/geometrie,gironde_xl/simulations,shom}
+mkdir -p ~/data/garonne_numerique/entrees/{giros,giros_telechargements,gironde_xl/geometrie,gironde_xl/simulations,shom}
 mkdir -p ~/data/garonne_numerique/exports
 ```
 
@@ -133,31 +134,29 @@ Vérification : le notebook `1_bathymetrie/1_fond_a_date` affiche « Clé Vigie 
 ## 5. Ranger les fichiers Giros et construire le socle
 
 Le **socle** rassemble tous les levés des hydrographes (chenal, souilles, généraux, depuis 2022) dans un
-format rapide à lire. On le construit une première fois, puis **après chaque nouveau téléchargement de
-Giros** (par exemple une fois par mois).
+format rapide à lire. On le construit **une fois, à l'installation**, avec tout l'historique de Giros : les levés
+suivants arrivent par **Vigie**, que l'étape 1 lit directement. On ne le refait que si de nouveaux levés
+apparaissent sur Giros sans passer par Vigie, ou si l'on change une correction.
 
-1. **Télécharger** depuis la plateforme Giros (SFTPGo) les dossiers de levés, tels quels : `2022`, `2023`,
-   `2024`, `2025`, `2026`, `GENERAUX`, `QUAIS`, `ZONE TERMINAL VERDON`. Le plus simple : les sélectionner
-   et les télécharger en un fichier `.zip`.
-2. **Déposer** le `.zip` dans votre dossier personnel du JupyterHub (bouton *Upload*).
-3. **Décompresser** dans le bon dossier. Dans le terminal (la commande `unzip` n'existe pas sur le hub,
-   on passe par Python) :
+1. **Télécharger** sur Giros (SFTPGo) **un dossier à la fois** : cocher un dossier (`2022`, …, `2026`,
+   `GENERAUX`, `QUAIS`, `ZONE TERMINAL VERDON`), cliquer sur **Download Zip** (en haut à gauche de la liste),
+   puis passer au suivant. Tout d'un coup fait une archive trop lourde.
 
-   ```bash
-   mkdir -p ~/data/garonne_numerique/entrees/giros
-   python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/data/garonne_numerique/entrees/giros/
-   ls ~/data/garonne_numerique/entrees/giros
-   ```
+   ![Giros : cocher un dossier, puis Download Zip](docs/images/giros_telechargement.png)
 
-   La dernière commande doit lister `2022`, `2023`… `GENERAUX`, `QUAIS`… Si tout est dans un sous-dossier
-   en plus, remonter son contenu d'un cran, ou indiquer ce sous-dossier dans le `.env`
-   (ligne `GARONNE_GIROS_BRUT`, sans le `#`).
-4. **Construire le socle** : ouvrir `0_socle/construction_socle.ipynb`, puis *Run → Run All Cells*.
-   Compter quelques minutes. À la fin, le socle est dans `~/data/garonne_numerique/exports/0_socle/`.
+2. **Déposer** les `.zip` tels quels (sans les ouvrir ni les renommer) dans
+   `~/data/garonne_numerique/entrees/giros_telechargements/` (glisser-déposer dans JupyterLab).
+3. **Ouvrir `0_socle/0_socle.ipynb`**, *Run → Run All Cells*, puis, dans l'ordre :
+   - **« Ranger les téléchargements »** : les archives sont ouvertes et rangées dans `entrees/giros/`. Un fichier
+     déjà présent n'est jamais écrasé ; il signale les dossiers de Giros qui manquent encore ;
+   - lire la section 4, qui explique chaque choix fait sur les fichiers (règles et corrections manuelles) ;
+   - **« 1. Analyser les fichiers »** : rien n'est écrit, il dit ce qui sera gardé ou exclu et pourquoi ;
+   - **« 2. Construire le socle »** : le socle est écrit dans `~/data/garonne_numerique/exports/0_socle/`, avec
+     son rapport (affiché dans le notebook). Compter quelques minutes.
 
 On ne modifie jamais le socle ni les fichiers téléchargés à la main. Pour corriger une zone, une date ou
-écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif), puis on
-relance le notebook.
+écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif) : l'analyse
+propose une ligne toute prête pour chaque fichier qu'elle ne sait pas ranger.
 
 ## 6. Récupérer la géométrie de Gironde XL
 
@@ -226,7 +225,7 @@ code s'exécute quand même. Pour le voir, cliquer sur la barre bleue à gauche 
 
 | Ordre | Notebook | Quand | Ce qu'on obtient |
 |---|---|---|---|
-| 0 | `0_socle/construction_socle.ipynb` | la première fois, puis après chaque téléchargement Giros | le socle des levés |
+| 0 | `0_socle/0_socle.ipynb` | une fois à l'installation (puis seulement si Giros a des levés absents de Vigie) | le socle des levés |
 | 1 | `1_bathymetrie/1_fond_a_date.ipynb` | pour chaque date étudiée | le fond de l'estuaire à cette date (fichier `.xyz`) |
 | 2 | `2_maillage/2_maillage.ipynb` | pour chaque zone étudiée | le maillage TELEMAC de la zone, avec le fond |
 | 3 | `3_forcages/3_forcages.ipynb` | pour chaque période étudiée | la marée et les courants aux limites, recalés sur le SHOM |
@@ -367,7 +366,7 @@ git pull
 |---|---|
 | « Bibliothèques manquantes… Redémarrez le noyau » | normal la première fois : *Kernel → Restart Kernel*, puis *Run All Cells* |
 | « Socle introuvable ou vide » | faire l'étape 5 (construire le socle) |
-| « Fichiers Giros introuvables » | vérifier l'étape 5.3 (`ls ~/data/garonne_numerique/entrees/giros`) |
+| « Fichiers Giros introuvables » | ranger d'abord les téléchargements (étape 5, bouton « Ranger les téléchargements ») |
 | « Clé Vigie : ✗ absente » | choisir « Socle Giros » dans le formulaire, ou faire l'étape 4 |
 | « Géométrie de Gironde XL introuvable » | faire l'étape 6 (le fichier va dans `entrees/gironde_xl/geometrie/`) |
 | « Aucun fond exporté » (notebook 2) | exporter d'abord un fond avec le notebook 1 |

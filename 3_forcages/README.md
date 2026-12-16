@@ -1,4 +1,4 @@
-# 3. Forçages
+# 3 · Forçages
 
 Notebook `3_forcages.ipynb` : à partir d'un maillage exporté par `2_maillage` et d'une période, il
 prépare les conditions aux deux sections ouvertes (cote et vitesses tirées de Gironde XL, recalées sur le

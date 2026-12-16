@@ -1,4 +1,4 @@
-# 4. Essai
+# 4 · Essai
 
 Notebook `4_essai.ipynb` : assemble un maillage (étape 2) et des forçages (étape 3) en un modèle
 TELEMAC-3D, lance un **essai court** sur le hub (la chauffe, puis jusqu'après la première pleine mer et la

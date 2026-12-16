@@ -144,9 +144,9 @@ garonne-numerique/
 │   └── sources/                 ← d'où viennent les levés
 │       ├── vigie.py             ← consolidé Vigie (bucket GCS)
 │       ├── socle.py             ← lecture d'un socle Parquet (socle Giros ou ancien socle)
-│       └── giros.py             ← lecture des .xyz bruts de Giros (pour construction_socle, nouveau)
+│       └── giros.py             ← lecture des .xyz bruts de Giros (pour 0_socle)
 ├── 0_socle/                     ← préparer les données, en amont du parcours (rarement)
-│   ├── construction_socle.ipynb ← fabrique le socle depuis les fichiers Giros (à relancer après chaque téléchargement)
+│   ├── 0_socle.ipynb            ← range les téléchargements Giros et fabrique le socle (une fois à l'installation)
 │   └── corrections_giros.csv    ← choix manuels pour le socle (zone, date, exclusion), avec leur motif
 ├── referentiels/
 │   ├── README.md                ← documentation du référentiel des zones
@@ -161,7 +161,7 @@ garonne-numerique/
 ├── parquet-bathy/                         ← l'ancien socle (LECTURE SEULE, à supprimer après validation)
 └── garonne_numerique/
     ├── entrees/giros/                     ← les fichiers de Giros tels que téléchargés (jamais modifiés)
-    ├── exports/0_socle/                   ← le socle, produit par 0_socle/construction_socle.ipynb (écrasé à chaque exécution)
+    ├── exports/0_socle/                   ← le socle, produit par 0_socle/0_socle.ipynb (écrasé à chaque exécution)
     │   └── emprises_leves.parquet         ← rectangle de chaque levé (calculé une fois, effacé avec le socle)
     └── exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
         ├── rapport.html                   ← tableau de bord, à ouvrir en premier (ex-index.html)
@@ -189,7 +189,7 @@ export, un autre réglage (ou un socle reconstruit avec de nouveaux levés) cré
 | Source | Contenu | Statut |
 |---|---|---|
 | Vigie (`vigie-bathymetrie-prd-bucket`, `consolide/points.parquet`) | Chenal et souilles, au fil de l'eau (GPS WGS84, reprojeté en Lambert 93) | Source cible |
-| Socle Giros (`~/data/garonne_numerique/exports/0_socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/construction_socle.ipynb` | **Source par défaut** |
+| Socle Giros (`~/data/garonne_numerique/exports/0_socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/0_socle.ipynb` | **Source par défaut** |
 | Ancien socle (`~/data/parquet-bathy`, lecture seule) | Généraux (GXF) et historique 2005-2026 de l'ancien projet | Pour comparaison, à supprimer après validation |
 
 Les noms de zones diffèrent d'une source à l'autre (`St-Estèphe`, `saint_estephe`,
@@ -402,7 +402,7 @@ laissait parfois bien trop dézoomé pour voir quoi que ce soit.
 ## Feuille de route
 
 ### 1. Données et référentiel (court terme, peu de code)
-- [x] **Socle depuis Giros** : `0_socle/construction_socle.ipynb` (inventaire, corrections, écriture dans `~/data/garonne_numerique/exports/0_socle`).
+- [x] **Socle depuis Giros** : `0_socle/0_socle.ipynb` (rangement des téléchargements, inventaire, corrections, écriture dans `~/data/garonne_numerique/exports/0_socle`).
 - [x] **Choix des sources** dans `1_fond_a_date` : socle Giros (par défaut), socle Giros + Vigie, Vigie seul (plus tard),
       ancien socle (comparaison). Le choix est enregistré dans `parametres.json` et affiché dans les rapports.
 - [ ] Supprimer l'ancien socle `~/data/parquet-bathy` et l'ancien projet une fois le socle Giros validé.
