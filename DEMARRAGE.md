@@ -200,6 +200,8 @@ celui du 09/09 suffit ; pour le 09/09 avant 6 h, prendre celui du 08/09.
    glisser les deux fichiers depuis *Téléchargements* (ou bouton *Upload*, flèche vers le haut). Compter quelques
    minutes pour le 2D.
 
+   <a href="docs/images/simulations_glisser.png"><img src="docs/images/simulations_glisser.png" width="350" alt="Les deux fichiers glissés dans simulations"></a>
+
 Le notebook `3_forcages` liste les simulations déposées, avec la période que chacune couvre, et dit s'il en manque une.
 
 ## 8. Le parcours : quels notebooks, dans quel ordre
