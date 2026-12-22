@@ -503,21 +503,23 @@ def _section_masquage(p, chiffres):
             <code>masquage.csv</code> de chaque méthode « emprise » et rapport d'assemblage).</p>""")
 
 
-def _section_methodes(p):
+def _section_methodes(p, vignettes: dict | None = None):
     """Les six méthodes d'export (ajout du 11/12/2026)."""
     from garonne.fond import methodes as meth
     demandees = set(p.get("methodes") or [])
     corps = "".join(
         f"<tr><td><code>{m}</code>{' <b class=\"val\">(exportée)</b>' if m in demandees else ''}</td>"
         f"<td>{escape(meth.REPRESENTATIONS[meth.decomposer(m)[0]])}</td><td>{escape(meth.EXCLUSIONS[meth.decomposer(m)[1]])}</td>"
-        f"<td>{escape(meth.EXPLICATIONS[m])}</td></tr>" for m in meth.METHODES)
+        f"<td>{escape(meth.EXPLICATIONS[m])}</td>" + (f"<td>{vignettes.get(m, '')}</td>" if vignettes else "")
+        + "</tr>" for m in meth.METHODES)
     return ('<h2 id="methodes">Les méthodes d\'export</h2>'
             "<p>Un même assemblage peut être exporté de plusieurs façons, une par sous-dossier. Une méthode combine "
             "deux choix : la <b>représentation</b>, une seule par export (les points de sondage d'origine, ou des "
             "carrés qui en font la moyenne), et une ou plusieurs <b>exclusions des levés secondaires</b> (aucune, par "
             "carré, ou dans toute l'emprise d'un levé prioritaire). Le <b>lissage</b> ne s'applique qu'aux grilles : "
             "les points bruts ne sont jamais modifiés.</p>"
-            "<table><thead><tr><th>Méthode</th><th>Représentation</th><th>Exclusion</th><th>Contenu</th></tr></thead>"
+            "<table><thead><tr><th>Méthode</th><th>Représentation</th><th>Exclusion</th><th>Contenu</th>"
+            + ("<th>Aperçu (120 m, couleur par famille)</th>" if vignettes else "") + "</tr></thead>"
             f"<tbody>{corps}</tbody></table>")
 
 
@@ -787,13 +789,16 @@ def _section_representations_reelles(points, centre):
         return ""
     return ('<h2 id="quadrillages">Sur une vraie carte : points bruts et grilles</h2>'
             + il.png_base64(il.figure_quadrillages(points, centre)) +
-            """<p>Des sondages d'exemple (fabriqués, mais réalistes : généraux, chenal et souille), autour d'un endroit où le
-            chenal recouvre des généraux, à deux niveaux de zoom
-            (en bas, le carré rouge du haut). <b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du
-            bateau. <b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation. Avec des
-            carrés de <b>2,5 m</b>, on voit chaque ligne de sondage et beaucoup de vide entre elles ; à <b>5 m</b> (par
-            défaut), les lignes restent visibles avec moins de trous ; à <b>10 m</b>, la surface est presque continue,
-            mais chaque carré moyenne des sondages plus éloignés (une pente ou une fosse étroite s'aplatit).</p>""")
+            """<p>Des sondages d'exemple (fabriqués, mais réalistes : généraux, chenal et souille), vus à deux niveaux :
+            en haut une <b>vue large</b>, en bas un <b>zoom</b> (le carré rouge) placé à cheval sur le bord du chenal, pour
+            voir côte à côte ses lignes serrées et les lignes plus espacées des généraux.</p>
+            <ul><li><b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du bateau ; jamais modifiés.</li>
+            <li><b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation (un carré sans
+            sondage reste vide).
+            <ul><li><b>2,5 m</b> : on voit chaque ligne de sondage, avec beaucoup de vide entre elles ;</li>
+            <li><b>5 m</b> (par défaut) : les lignes restent visibles, avec moins de trous ;</li>
+            <li><b>10 m</b> : la surface est presque continue, mais chaque carré moyenne des sondages plus éloignés
+            (une pente ou une fosse étroite s'aplatit).</li></ul></li></ul>""")
 
 
 def _section_exclusions_reelles(points, centre):
@@ -810,6 +815,30 @@ def _section_exclusions_reelles(points, centre):
             ses lignes compris) est retiré. Il ne reste des généraux qu'en dehors du chenal.</li></ul>""")
 
 
+USAGES = """<details style="margin:10px 0 18px;padding:8px 14px;background:#fff8e6;border-left:4px solid #e6a700">
+<summary style="cursor:pointer;font-size:1.1em"><b>Quel réglage pour quel usage ?</b> · <b><u>cliquer pour le détail</u></b></summary>
+<table><thead><tr><th>Je veux…</th><th>Réglages conseillés</th><th>Pourquoi</th></tr></thead><tbody>
+<tr><td>un fond pour un <b>maillage TELEMAC</b> (étape 2)</td><td>les réglages par défaut : grille de 5 m, par carré +
+par emprise, lissage activé, mode STRICT_ANTE</td><td>une surface régulière, sans marches artificielles entre levés ;
+l'étape 2 propose d'elle-même la bonne méthode</td></tr>
+<tr><td>envoyer les données à un <b>bureau d'études</b></td><td>points bruts, sans exclusion + par emprise</td>
+<td>les sondages d'origine, jamais modifiés ; les deux versions lui laissent le choix de garder ou non les généraux sous
+le chenal</td></tr>
+<tr><td>regarder une <b>fosse ou une souille étroite</b></td><td>grille de 2,5 m (ou points bruts)</td><td>un carré
+plus petit n'aplatit pas les pentes ; on accepte plus de trous entre les lignes</td></tr>
+<tr><td>une <b>vue d'ensemble</b> d'une grande zone</td><td>grille de 10 m</td><td>une surface presque continue, un
+fichier léger</td></tr>
+<tr><td>le fond <b>tel qu'il était réellement</b> à une date passée</td><td>mode PROCHE</td><td>prend aussi un levé
+fait juste après la date (signalé en ALERTE)</td></tr>
+<tr><td>n'avoir <b>aucune zone vide</b></td><td>mode ANTE_DEFAUT</td><td>à défaut de levé avant la date, prend le
+premier après</td></tr>
+<tr><td>les <b>levés les plus récents</b></td><td>sources « Socle Giros + Vigie »</td><td>Vigie apporte les levés
+arrivés après la construction du socle</td></tr>
+<tr><td><b>vérifier un raccord</b> entre deux levés</td><td>lissage désactivé, puis le tableau de bord (frontières,
+recouvrements)</td><td>on voit la marche telle qu'elle est, avant correction</td></tr>
+</tbody></table></details>"""
+
+
 def page_generale(points: pd.DataFrame | None = None, style: str = "", pied: str = "",
                   centre: tuple[float, float] | None = None) -> str:
     """Le guide général des réglages (guide_reglages.html) : tous les cas, sans valeurs d'un export particulier.
@@ -823,39 +852,47 @@ def page_generale(points: pd.DataFrame | None = None, style: str = "", pied: str
     p = dict(DEFAUTS_GENERAUX)
     if points is not None and not points.empty and centre is None:
         centre = il.choisir_centre(points)
-    sommaire = " · ".join(f'<a href="#{a}">{t}</a>' for a, t in [
-        ("sources", "Sources"), ("selection", "Sélection"), ("priorite", "Priorité des familles"),
-        ("principe", "Principe de la grille"), ("carres", "Taille des carrés")]
-        + ([("quadrillages", "Quadrillages sur carte")] if points is not None else [])
-        + [("methodes", "Méthodes d'export"), ("masquage", "Exclusion par emprise")]
-        + ([("exclusions", "Exclusions sur carte")] if points is not None else [])
-        + [("lissage", "Lissage et relief"), ("alertes", "Alertes"), ("reference", "Zéro d'étiage"),
-           ("lexique", "Lexique")])
     lissage = ('<h2 id="lissage">Le lissage des transitions et le seuil de relief</h2>' + _coupe_lissage(p)
                + f"""<p><b>Grilles seulement</b> (les points bruts ne sont jamais modifiés). Le long d'une frontière entre
                deux levés, une petite marche (moins de {p['ecart_max_m']:g} m par défaut) est adoucie dans le levé
                secondaire, sur la <b>largeur de transition</b> ({p['bande_m']:g} m par défaut) ; le levé prioritaire n'est
                jamais modifié. Une marche plus grande que le <b>seuil de relief</b> est un vrai relief (berge, talus) :
                elle est laissée intacte. Les bords des souilles ne sont jamais lissés (fosses draguées).</p>"""
-               + _coupe_relief(p))
+               + _coupe_relief(p)
+               + (f"<h3>Sur une vraie carte</h3>{il.png_base64(il.figure_lissage(points))}"
+                  "<p>Au bord du chenal : la grille sans lissage, avec lissage, et la correction appliquée à chaque carré "
+                  "(en gris : carrés non modifiés, dont tout le chenal). Seuls les carrés de généraux proches de la "
+                  "frontière bougent, d'autant moins qu'ils en sont loin.</p>" if points is not None and not points.empty
+                  else ""))
     masquage = ('<h2 id="masquage">L\'exclusion par emprise</h2>' + _vue_masquage(p)
                 + f"""<p>L'<b>emprise</b> d'un levé est la zone qu'il couvre, trous entre ses lignes compris : les trous de
                 moins de 2 × le <b>comblement entre lignes</b> ({p['comblement_m']:g} m par défaut, soit des lignes
                 espacées jusqu'à {2 * p['comblement_m']:g} m) sont comblés. Tout ce qui appartient à un levé secondaire et
                 tombe dans cette emprise est retiré.</p>""")
     contenu = "".join([
-        f'<p class="sommaire">{sommaire}</p>',
+        USAGES,
         """<p>Ce guide montre <b>tous les cas</b> proposés par le notebook <code>1_fond_a_date</code>, avec les valeurs
         par défaut, et des cartes faites sur des <b>sondages d'exemple</b> (fabriqués). Sous l'aperçu du notebook, les
         mêmes cartes sont montrées sur les vrais sondages du fond calculé. Chaque export a aussi son propre guide (<code>guide_parametres.html</code>), avec les réglages et les
         chiffres de cet assemblage.</p>""",
         _section_sources(p), _section_selection(p), _section_priorite(), _section_principe(p["resolution_m"]),
-        _section_carres(None), _section_representations_reelles(points, centre), _section_methodes({}), masquage,
+        _section_carres(None), _section_representations_reelles(points, centre), _section_methodes({}, il.vignettes_methodes(points) if points is not None and not points.empty else None), masquage,
         _section_exclusions_reelles(points, centre), lissage, _section_alertes(p, None), _section_reference(),
         _section_lexique(),
     ])
     contenu = re.sub(r'(<h2 id="[^"]+">)\d+(bis)?\. ', r"\1", contenu)      # pas de numéros hérités du guide d'export
     contenu = re.sub(r" \(section \d+(bis)?\)", "", contenu).replace(" (voir le cas 3 de\n            la section suivante)", "")
+    # sections numérotées dans l'ordre, et sommaire construit à partir d'elles
+    titres = []
+
+    def numeroter(m):
+        titres.append((m.group(1), m.group(2)))
+        return f'<h2 id="{m.group(1)}">{len(titres)}. {m.group(2)}</h2>'
+
+    contenu = re.sub(r'<h2 id="([^"]+)">([^<]+)</h2>', numeroter, contenu)
+    sommaire = '<p class="sommaire">' + " · ".join(f'<a href="#{i}">{k}. {escape(t)}</a>'
+                                                     for k, (i, t) in enumerate(titres, start=1)) + "</p>"
+    contenu = sommaire + contenu
     style_guide = style + """
       .val { color: #c0392b; }
       .sommaire { background: #f8f9fa; padding: 10px 14px; border-radius: 6px; line-height: 1.8; }

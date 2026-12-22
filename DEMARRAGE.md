@@ -95,7 +95,6 @@ notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer o
 │   ├── giros_telechargements/ les .zip téléchargés de Giros, à ranger (étape 5)
 │   ├── giros/                 les fichiers .xyz de Giros, rangés par le notebook 0 (étape 5)
 │   ├── gironde_xl/
-│   │   ├── geometrie/         la géométrie de Gironde XL (étape 6)
 │   │   └── simulations/       les simulations de Gironde XL de chaque période (étape 7)
 │   └── shom/                  observations SHOM téléchargées par le notebook 3 (rien à faire)
 └── exports/                   ce que produisent les notebooks, un dossier par étape
@@ -105,7 +104,7 @@ notebooks (`exports/`). Les étapes suivantes de ce guide disent quoi déposer o
 Pour créer tous ces dossiers d'un coup (sinon, les notebooks les créent eux-mêmes) :
 
 ```bash
-mkdir -p ~/data/garonne_numerique/entrees/{giros,giros_telechargements,gironde_xl/geometrie,gironde_xl/simulations,shom}
+mkdir -p ~/data/garonne_numerique/entrees/{giros,giros_telechargements,gironde_xl/simulations,shom}
 mkdir -p ~/data/garonne_numerique/exports
 ```
 
@@ -143,7 +142,7 @@ l'on change une correction.
    `GENERAUX`, `QUAIS`, `ZONE TERMINAL VERDON`), cliquer sur **Download Zip** (en haut à gauche de la liste),
    puis passer au suivant. Tout d'un coup fait une archive trop lourde.
 
-   <a href="docs/images/giros_telechargement.png"><img src="docs/images/giros_telechargement.png" width="350" alt="Capture 1 : Giros, Download Zip"></a>
+   <a href="docs/images/giros_telechargement.png"><img src="docs/images/giros_telechargement.png" width="700" alt="Capture 1 : Giros, Download Zip"></a>
 
 2. **Ouvrir** dans JupyterLab le dossier `data/garonne_numerique/entrees/giros_telechargements/` (créé à l'étape 3, sinon par le notebook),
    et **y glisser** les `.zip` tels quels, sans les ouvrir ni les renommer.
@@ -164,28 +163,14 @@ On ne modifie jamais le socle ni les fichiers téléchargés à la main. Pour co
 écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif) : l'analyse
 propose une ligne toute prête pour chaque fichier qu'elle ne sait pas ranger.
 
-## 6. Récupérer la géométrie de Gironde XL
+## 6. La géométrie de Gironde XL : rien à faire
 
-*Nécessaire pour l'étape 2 (maillage).* Le maillage reprend les rives du modèle Gironde XL 3D : il lui
-faut le fichier `girxl_GC_MOR1808tm_93V5.slf` (environ 4 Mo). Pour la zone « Estuaire complet », il faut
-aussi `girgc93.cli` (les frontières ouvertes de Gironde XL), à ranger au même endroit.
+*Utilisée par l'étape 2 (maillage).* Le maillage reprend les rives du modèle Gironde XL 3D : son fichier de géométrie
+`girxl_GC_MOR1808tm_93V5.slf` et, pour la zone « Estuaire complet », ses frontières ouvertes `girgc93.cli`. Les deux sont
+**versionnés dans le dépôt**, dans `referentiels/gironde_xl/` : le `git clone` (ou le `git pull`) les apporte.
 
-Il se range dans `~/data/garonne_numerique/entrees/gironde_xl/geometrie/`. C'est un seul fichier, qui ne
-change pas d'une date à l'autre : on le dépose une fois pour toutes (à ne pas confondre avec les
-**simulations** de l'étape 7, qui changent à chaque période).
-
-- Si vous avez seulement le fichier `.slf` : le déposer dans votre dossier personnel, puis
-  ```bash
-  mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/geometrie
-  mv ~/girxl_GC_MOR1808tm_93V5.slf ~/data/garonne_numerique/entrees/gironde_xl/geometrie/
-  ```
-- Si vous avez le dépôt Gironde XL 3D en `.zip` : le déposer, puis
-  ```bash
-  mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/geometrie
-  python3 -m zipfile -e ~/NOM_DU_FICHIER.zip ~/gironde-xl3d-zip/
-  find ~/gironde-xl3d-zip \( -name "girxl_GC_MOR1808tm_93V5.slf" -o -name "girgc93.cli" \) -exec cp {} ~/data/garonne_numerique/entrees/gironde_xl/geometrie/ \;
-  ls ~/data/garonne_numerique/entrees/gironde_xl/geometrie
-  ```
+Ils ne changent pas d'une date à l'autre (à ne pas confondre avec les **simulations** de l'étape 7, qui changent à
+chaque période). D'où ils viennent et comment les mettre à jour : `referentiels/gironde_xl/README.md`.
 
 ## 7. Déposer une simulation de Gironde XL
 
@@ -374,7 +359,7 @@ git pull
 | « Socle introuvable ou vide » | faire l'étape 5 (construire le socle) |
 | « Fichiers Giros introuvables » | ranger d'abord les téléchargements (étape 5, bouton « Ranger les téléchargements ») |
 | « Clé Vigie : ✗ absente » | choisir « Socle Giros » dans le formulaire, ou faire l'étape 4 |
-| « Géométrie de Gironde XL introuvable » | faire l'étape 6 (le fichier va dans `entrees/gironde_xl/geometrie/`) |
+| « Géométrie de Gironde XL introuvable » | faire un `git pull` : elle est versionnée dans `referentiels/gironde_xl/` (étape 6) |
 | « Aucun fond exporté » (notebook 2) | exporter d'abord un fond avec le notebook 1 |
 | « Aucune simulation complète de Gironde XL » (notebook 3) | faire l'étape 7 (les deux fichiers 2D et 3D) |
 | « La simulation du parent ne couvre pas la période » | déposer la simulation qui commence la veille, ou décaler le début |

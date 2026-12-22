@@ -8,7 +8,6 @@ Organisation des données (11/12/2026) : un seul dossier, deux parties.
     ~/data/garonne_numerique/              (GARONNE_DONNEES)
     ├── entrees/                           ce qu'on apporte, ou que le projet télécharge
     │   ├── giros/                         fichiers .xyz de Giros, tels que téléchargés
-    │   ├── gironde_xl/geometrie/          girxl_GC_MOR1808tm_93V5.slf (étape 2)
     │   ├── gironde_xl/simulations/        gir2d / gir3d de chaque période (étape 3)
     │   └── shom/                          observations SHOM téléchargées
     └── exports/                           ce que produisent les notebooks, un dossier par étape
@@ -23,7 +22,7 @@ permettent de mettre un dossier ailleurs) :
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie (JSON) | ~/.secrets/vigie-jupyter-storage.json |
 | GARONNE_SOCLE | socle des levés Giros | <données>/exports/0_socle |
 | GARONNE_GIROS_BRUT | fichiers bruts de Giros | <données>/entrees/giros |
-| GARONNE_GEOMETRIE_PARENT | géométrie de Gironde XL (étape 2) | <données>/entrees/gironde_xl/geometrie/girxl_GC_MOR1808tm_93V5.slf |
+| GARONNE_GEOMETRIE_PARENT | géométrie de Gironde XL (étape 2), pour en utiliser une autre que celle du dépôt | referentiels/gironde_xl/girxl_GC_MOR1808tm_93V5.slf |
 | GARONNE_JETON_GITLAB | jeton GitLab (scopes read_api, read_repository) | aucun |
 | GARONNE_TELEMAC | dossier d'installation de TELEMAC (HOMETEL) | /usr/local/gpmb/telemac_mascaret |
 """
@@ -58,6 +57,8 @@ ENTREES = {
     "shom": "entrees/shom",
 }
 FICHIER_GEOMETRIE_PARENT = "girxl_GC_MOR1808tm_93V5.slf"
+# La géométrie de Gironde XL et ses frontières ouvertes sont versionnées dans le dépôt (referentiels/gironde_xl/README.md)
+DOSSIER_GIRONDE_XL_DEPOT = RACINE_PROJET / "referentiels" / "gironde_xl"
 
 
 def lire_env(fichier: Path = FICHIER_ENV) -> dict[str, str]:

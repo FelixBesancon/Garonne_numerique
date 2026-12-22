@@ -160,7 +160,7 @@ le fichier `girxl_GC_MOR1808tm_93V5.slf` du dépôt Gironde XL 3D, qui donne les
 3. Cliquer sur **« Afficher le domaine »** : la carte montre le domaine, les deux sections ouvertes
    (rouge : amont, bleu : aval) et les levés du fond. L'estimation du nombre de nœuds et de la durée
    d'un calcul de 48 h s'affiche, et suit en direct les curseurs de finesse.
-4. Choisir un **préréglage** (Standard = réglages du modèle Ambès v3.1) ou ajuster les curseurs.
+4. Choisir un **préréglage** (Économique, Standard, Fin) ou ajuster les curseurs : toucher un curseur passe en mode expert.
 5. Cliquer sur **« Mailler (aperçu) »** : le maillage, le fond aux nœuds, sa fiabilité et les contrôles
    s'affichent. Rien n'est encore écrit.
 6. Si les contrôles conviennent, **« Exporter ce maillage »**, puis ouvrir le **📊 Rapport**.
