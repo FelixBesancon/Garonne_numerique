@@ -20,7 +20,7 @@ TD = "text-align:left;padding:2px 12px;vertical-align:top"
 def replie(titre_html: str, contenu_html: str, ouvert: bool = False) -> str:
     """Bloc <details> : `titre_html` toujours visible, `contenu_html` affiché au clic."""
     return (f'<details{" open" if ouvert else ""} style="margin:4px 0">'
-            f'<summary style="cursor:pointer">{titre_html}</summary>'
+            f'<summary style="cursor:pointer">{titre_html} · <b><u>cliquer pour le détail</u></b></summary>'
             f'<div style="margin:6px 0 6px 18px">{contenu_html}</div></details>')
 
 

@@ -488,8 +488,7 @@ RESUMES_CORRECTION = {
 def corrections_html(fichier: Path | None = None) -> str:
     """Les corrections manuelles, un bloc enroulé par genre de choix : « Zone mal écrite (5) : … », clic = détail."""
     vue = corrections_expliquees(fichier)
-    blocs = [f"<p><b>{len(vue)} corrections</b> dans <code>corrections_giros.csv</code>. Cliquer sur un genre de choix "
-             "pour voir pourquoi et quels fichiers.</p>"]
+    blocs = [f"<p><b>{len(vue)} corrections</b> dans <code>corrections_giros.csv</code>, par genre de choix :</p>"]
     for genre, groupe in vue.groupby("type", sort=False):
         titre = f"<b>{escape(genre.capitalize())} ({len(groupe)})</b> : {escape(RESUMES_CORRECTION[genre])}"
         detail = f"<p>{escape(TYPES_CORRECTION[genre])}</p>" + affichage.tableau(groupe.drop(columns="type"))
@@ -889,12 +888,13 @@ def derniers_leves(decisions: pd.DataFrame) -> pd.DataFrame:
 
 def contrastes_temporels(derniers: pd.DataFrame, ecart_min: float = ECART_CONTRASTE_ANS) -> pd.DataFrame:
     """Paires de zones dont les emprises se touchent (rectangles) et dont les derniers levés ont plus de `ecart_min`
-    ans d'écart, avec le rectangle de contact. Chenal et souilles seulement (les généraux, toujours sous le chenal,
-    feraient des contacts partout). Indication visuelle : les emprises sont des rectangles englobants."""
+    ans d'écart, avec le rectangle de contact. Généraux comparés entre eux, chenal et souilles entre eux (les
+    généraux, toujours sous le chenal, feraient sinon des contacts partout). Indication visuelle : les emprises sont des rectangles englobants."""
     colonnes = ["zone_a", "date_a", "zone_b", "date_b", "ecart_ans", "familles", "x0", "x1", "y0", "y1"]
     lignes = []
-    # les généraux sont toujours sous le chenal (et masqués par lui) : seuls chenal et souilles sont comparés
-    d = derniers[derniers["famille"] != "generaux"].reset_index(drop=True)
+    # on compare les levés du même étage : généraux entre eux, chenal et souilles entre eux (les généraux sont
+    # toujours sous le chenal : les comparer au chenal ferait des contacts partout)
+    d = derniers.reset_index(drop=True)
     for i in range(len(d)):
         a = d.iloc[i]
         for j in range(i + 1, len(d)):
@@ -902,7 +902,8 @@ def contrastes_temporels(derniers: pd.DataFrame, ecart_min: float = ECART_CONTRA
             x0, x1 = max(a["x_min"], b["x_min"]), min(a["x_max"], b["x_max"])
             y0, y1 = max(a["y_min"], b["y_min"]), min(a["y_max"], b["y_max"])
             ecart = abs(a["annee"] - b["annee"])
-            if x0 <= x1 and y0 <= y1 and ecart > ecart_min:
+            meme_etage = (a["famille"] == "generaux") == (b["famille"] == "generaux")
+            if meme_etage and x0 <= x1 and y0 <= y1 and ecart > ecart_min:
                 ancien, recent = (a, b) if a["annee"] < b["annee"] else (b, a)
                 lignes.append((ancien["zone_projet"], ancien["date_fin"], recent["zone_projet"], recent["date_fin"],
                                round(ecart, 1), f"{ancien['famille']} / {recent['famille']}", x0, x1, y0, y1))
@@ -929,6 +930,7 @@ def figure_age(decisions: pd.DataFrame, ecart_min: float = ECART_CONTRASTE_ANS):
     for k, l in derniers.iterrows():
         ax.add_patch(Rectangle((l["x_min"], l["y_min"]), l["x_max"] - l["x_min"], l["y_max"] - l["y_min"],
                                facecolor=palette(norme(l["annee"])), edgecolor="white", linewidth=.4,
+                               hatch="///" if l["famille"] == "generaux" else None,
                                alpha=.55 if l["famille"] == "generaux" else .9, zorder=1 + ORDRE_FAMILLES.get(l["famille"], 1)))
     if len(contrastes):
         # un cercle rouge au contact, d'autant plus gros que l'écart est grand (les contacts sont souvent très fins)
@@ -962,8 +964,9 @@ def contrastes_html(contrastes: pd.DataFrame, maximum: int = 15) -> str:
 
 AIDE_AGE = ("Indication purement visuelle : chaque zone est représentée par son levé le plus récent, en rectangle "
             "englobant (une zone levée en biais paraît plus large qu'elle n'est). Un cercle rouge = deux zones voisines "
-            "levées à plusieurs années d'écart : le fond peut y faire une marche (dragage, envasement). Seuls le chenal et "
-            "les souilles sont comparés : les généraux, toujours dessous, toucheraient tout. Le vrai contrôle "
+            "levées à plusieurs années d'écart : le fond peut y faire une marche (dragage, envasement). Les généraux (rectangles "
+            "hachurés) sont comparés entre eux, le chenal et les souilles entre eux : les généraux, toujours sous le "
+            "chenal, toucheraient tout sinon. Le vrai contrôle "
             "des écarts de fond aux frontières se fait à l'étape 1, pour une date donnée.")
 
 
@@ -1047,7 +1050,6 @@ def analyse_html(a: Analyse) -> str:
                  "<code>corrections_giros.csv</code>, compléter la zone (ou la date), écrire le motif, puis relancer "
                  "l'analyse :</p>" + affichage.tableau(a.a_trancher[["fichier", "zone_brute", "date_debut", "nb_points"]])
                  + f"<pre>{escape(lignes)}</pre>")
-    h.append("<p style='margin-top:10px'><i>Cliquer sur une ligne pour le détail :</i></p>")
     h.append(affichage.replie(f"<b>Nouveaux fichiers ({len(a.nouveaux)})</b> : absents du socle actuel",
                               affichage.tableau(a.nouveaux[["fichier", "zone_projet", "date_debut", "nb_points"]].head(300))
                               + ("<p><i>… liste complète dans le rapport.</i></p>" if len(a.nouveaux) > 300 else "")))
@@ -1069,8 +1071,7 @@ def construction_html(res: Construction) -> str:
     a, ev = res.analyse, res.evolution
     h = [f"<h3>Socle construit {ctl.VOYANTS[ctl.bilan(res.controles)]}</h3>", ctl.tableau_html(res.controles),
          f"<p><b>{len(a.gardes)} levés</b> gardés sur {len(a.inventaire)} fichiers Giros, "
-         + f"{int(a.gardes['nb_points'].sum()):,}".replace(",", " ") + " points.</p>",
-         "<p style='margin-top:10px'><i>Cliquer sur une ligne pour le détail :</i></p>"]
+         + f"{int(a.gardes['nb_points'].sum()):,}".replace(",", " ") + " points.</p>"]
     ajoutes, disparus = (ev["evolution"] == "ajouté").sum(), (ev["evolution"] == "disparu").sum()
     h.append(affichage.replie(f"<b>Évolution depuis la construction précédente</b> : {ajoutes} ajouté(s), "
                               f"{disparus} disparu(s)", affichage.tableau(ev)))

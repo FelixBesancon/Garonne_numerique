@@ -159,8 +159,8 @@ def _section_reglages(p, chiffres):
 
 
 def _section_sources(p):
-    choix = p.get("sources", "socle")
-    actives = set(catalogue.CHOIX_SOURCES.get(choix, []))
+    choix = p.get("sources", "socle")          # None : guide général, toutes les sources montrées
+    actives = set(catalogue.CHOIX_SOURCES.get(choix, [])) if choix else {"socle", "vigie"}
 
     def boite(x, y, l, h, titre, lignes, active, couleur):
         bord = couleur if active else GRIS
@@ -183,7 +183,8 @@ def _section_sources(p):
     c += _texte(670, 140, "Catalogue", 14, "#fff", "middle", True)
     c += _texte(670, 160, "un levé par ligne,", 11, "#fff", "middle")
     c += _texte(670, 175, "doublons écartés", 11, "#fff", "middle")
-    c += _texte(670, 230, f"Choix actuel : {catalogue.LIBELLES_SOURCES.get(choix, choix)}", 12, ROUGE, "middle", True)
+    if choix:
+        c += _texte(670, 230, f"Choix actuel : {catalogue.LIBELLES_SOURCES.get(choix, choix)}", 12, ROUGE, "middle", True)
     schema = _svg(780, 290, c, "Les sources des levés")
     return ('<h2 id="sources">1. Les sources des levés</h2>' + schema +
             """<ul>
@@ -297,7 +298,7 @@ def _section_selection(p):
         c += _texte(dx, 45 + 20 * k, t, 12 if coul is None else 11, coul or ENCRE, gras=coul is None)
     schema = _svg(800, 245, c, "Modes de sélection")
     return ('<h2 id="selection">4. Le mode de sélection</h2>' + schema +
-            f"""<p>Pour chaque zone, on retient <b>un seul levé</b>. Mode de cet assemblage : <b class="val">{escape(p['mode'])}</b>.</p>
+            f"""<p>Pour chaque zone, on retient <b>un seul levé</b>.{f' Mode de cet assemblage : <b class="val">{escape(p["mode"])}</b>.' if p.get("mode") else " Trois modes au choix (STRICT_ANTE par défaut) :"}</p>
             <table><thead><tr><th>Mode</th><th>Règle</th><th>Quand l'utiliser</th></tr></thead><tbody>
             <tr><td>STRICT_ANTE</td><td>le levé le plus récent <b>avant</b> la date cible ; sinon la zone est ABSENTE</td>
                 <td>recommandé : on reconstitue ce qu'on savait vraiment à cette date</td></tr>
@@ -770,3 +771,104 @@ def page(parametres: dict, sel: pd.DataFrame, grille: pd.DataFrame,
     return f"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8"><title>Comprendre les paramètres</title><style>{style_guide}</style></head>
 <body><h1>Comprendre les paramètres de l'assemblage</h1>{contenu}{pied}</body></html>"""
+
+
+# ================================================================ guide général (tous les cas)
+DEFAUTS_GENERAUX = dict(resolution_m=assemblage.RESOLUTION_M, bande_m=assemblage.BANDE_M,
+                        ecart_max_m=assemblage.ECART_MAX_M, comblement_m=assemblage.COMBLEMENT_M, lisser=True,
+                        masquer=True, representation="grille", sources=None, mode=None)
+
+
+def _section_representations_reelles(points, centre):
+    from garonne.fond import illustrations as il
+    if points is None or points.empty:
+        return ""
+    return ('<h2 id="quadrillages">Sur une vraie carte : points bruts et grilles</h2>'
+            + il.png_base64(il.figure_quadrillages(points, centre)) +
+            """<p>Les mêmes sondages, autour d'un endroit où le chenal recouvre des généraux, à deux niveaux de zoom
+            (en bas, le carré rouge du haut). <b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du
+            bateau. <b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation. Avec des
+            carrés de <b>2,5 m</b>, on voit chaque ligne de sondage et beaucoup de vide entre elles ; à <b>5 m</b> (par
+            défaut), les lignes restent visibles avec moins de trous ; à <b>10 m</b>, la surface est presque continue,
+            mais chaque carré moyenne des sondages plus éloignés (une pente ou une fosse étroite s'aplatit).</p>""")
+
+
+def _section_exclusions_reelles(points, centre):
+    from garonne.fond import illustrations as il
+    if points is None or points.empty:
+        return ""
+    return ('<h2 id="exclusions">Sur une vraie carte : les exclusions des levés secondaires</h2>'
+            + il.png_base64(il.figure_exclusions(points, centre)) +
+            """<ul><li><b>Sans exclusion</b> : toutes les familles sont gardées ; dans une grille, un carré où passent le
+            chenal et des généraux fait la moyenne des deux (carrés roses).</li>
+            <li><b>Par carré</b> (grille seulement, la grille historique) : dans chaque carré, seule la famille prioritaire
+            compte. Les carrés de généraux <i>entre</i> les lignes du chenal restent (gris).</li>
+            <li><b>Par emprise</b> : tout ce qui appartient aux généraux et tombe dans l'emprise du chenal (trous entre
+            ses lignes compris) est retiré. Il ne reste des généraux qu'en dehors du chenal.</li></ul>""")
+
+
+def page_generale(points: pd.DataFrame | None = None, style: str = "", pied: str = "",
+                  centre: tuple[float, float] | None = None) -> str:
+    """Le guide général des réglages (guide_reglages.html) : tous les cas, sans valeurs d'un export particulier.
+
+    points : des sondages réels (catalogue.charger_points) pour les cartes « sur une vraie carte » ; sans eux,
+    seuls les schémas sont montrés."""
+    import re
+
+    from garonne.fond import illustrations as il
+
+    p = dict(DEFAUTS_GENERAUX)
+    if points is not None and not points.empty and centre is None:
+        centre = il.choisir_centre(points)
+    sommaire = " · ".join(f'<a href="#{a}">{t}</a>' for a, t in [
+        ("sources", "Sources"), ("selection", "Sélection"), ("priorite", "Priorité des familles"),
+        ("principe", "Principe de la grille"), ("carres", "Taille des carrés")]
+        + ([("quadrillages", "Quadrillages sur carte")] if points is not None else [])
+        + [("methodes", "Méthodes d'export"), ("masquage", "Exclusion par emprise")]
+        + ([("exclusions", "Exclusions sur carte")] if points is not None else [])
+        + [("lissage", "Lissage et relief"), ("alertes", "Alertes"), ("reference", "Zéro d'étiage"),
+           ("lexique", "Lexique")])
+    lissage = ('<h2 id="lissage">Le lissage des transitions et le seuil de relief</h2>' + _coupe_lissage(p)
+               + f"""<p><b>Grilles seulement</b> (les points bruts ne sont jamais modifiés). Le long d'une frontière entre
+               deux levés, une petite marche (moins de {p['ecart_max_m']:g} m par défaut) est adoucie dans le levé
+               secondaire, sur la <b>largeur de transition</b> ({p['bande_m']:g} m par défaut) ; le levé prioritaire n'est
+               jamais modifié. Une marche plus grande que le <b>seuil de relief</b> est un vrai relief (berge, talus) :
+               elle est laissée intacte. Les bords des souilles ne sont jamais lissés (fosses draguées).</p>"""
+               + _coupe_relief(p))
+    masquage = ('<h2 id="masquage">L\'exclusion par emprise</h2>' + _vue_masquage(p)
+                + f"""<p>L'<b>emprise</b> d'un levé est la zone qu'il couvre, trous entre ses lignes compris : les trous de
+                moins de 2 × le <b>comblement entre lignes</b> ({p['comblement_m']:g} m par défaut, soit des lignes
+                espacées jusqu'à {2 * p['comblement_m']:g} m) sont comblés. Tout ce qui appartient à un levé secondaire et
+                tombe dans cette emprise est retiré.</p>""")
+    contenu = "".join([
+        f'<p class="sommaire">{sommaire}</p>',
+        """<p>Ce guide montre <b>tous les cas</b> proposés par le notebook <code>1_fond_a_date</code>, avec les valeurs
+        par défaut. Chaque export a aussi son propre guide (<code>guide_parametres.html</code>), avec les réglages et les
+        chiffres de cet assemblage.</p>""",
+        _section_sources(p), _section_selection(p), _section_priorite(), _section_principe(p["resolution_m"]),
+        _section_carres(None), _section_representations_reelles(points, centre), _section_methodes({}), masquage,
+        _section_exclusions_reelles(points, centre), lissage, _section_alertes(p, None), _section_reference(),
+        _section_lexique(),
+    ])
+    contenu = re.sub(r'(<h2 id="[^"]+">)\d+(bis)?\. ', r"\1", contenu)      # pas de numéros hérités du guide d'export
+    contenu = re.sub(r" \(section \d+(bis)?\)", "", contenu).replace(" (voir le cas 3 de\n            la section suivante)", "")
+    style_guide = style + """
+      .val { color: #c0392b; }
+      .sommaire { background: #f8f9fa; padding: 10px 14px; border-radius: 6px; line-height: 1.8; }
+      svg { display: block; margin: 10px 0 6px; background: #fff; }
+      code { background: #f1f1f1; padding: 1px 4px; border-radius: 3px; }
+      td { white-space: normal; }"""
+    return f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><title>Guide des réglages</title><style>{style_guide}</style></head>
+<body><h1>Guide des réglages du fond à date (tous les cas)</h1>{contenu}{pied}</body></html>"""
+
+
+def ecrire_guide_general(dossier, points: pd.DataFrame | None = None, style: str = "") -> "Path":
+    """Écrit guide_reglages.html dans `dossier` et renvoie son chemin."""
+    from pathlib import Path
+
+    chemin = Path(dossier) / "guide_reglages.html"
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    pied = "<footer>Garonne numérique, étape 1 (fond à date). Félix Besançon</footer>"
+    chemin.write_text(page_generale(points, style=style, pied=pied), encoding="utf-8")
+    return chemin
