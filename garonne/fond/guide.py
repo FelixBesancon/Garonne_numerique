@@ -787,13 +787,16 @@ def _section_representations_reelles(points, centre):
         return ""
     return ('<h2 id="quadrillages">Sur une vraie carte : points bruts et grilles</h2>'
             + il.png_base64(il.figure_quadrillages(points, centre)) +
-            """<p>Des sondages d'exemple (fabriqués, mais réalistes : généraux, chenal et souille), autour d'un endroit où le
-            chenal recouvre des généraux, à deux niveaux de zoom
-            (en bas, le carré rouge du haut). <b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du
-            bateau. <b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation. Avec des
-            carrés de <b>2,5 m</b>, on voit chaque ligne de sondage et beaucoup de vide entre elles ; à <b>5 m</b> (par
-            défaut), les lignes restent visibles avec moins de trous ; à <b>10 m</b>, la surface est presque continue,
-            mais chaque carré moyenne des sondages plus éloignés (une pente ou une fosse étroite s'aplatit).</p>""")
+            """<p>Des sondages d'exemple (fabriqués, mais réalistes : généraux, chenal et souille), vus à deux niveaux :
+            en haut une <b>vue large</b>, en bas un <b>zoom</b> (le carré rouge) placé à cheval sur le bord du chenal, pour
+            voir côte à côte ses lignes serrées et les lignes plus espacées des généraux.</p>
+            <ul><li><b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du bateau ; jamais modifiés.</li>
+            <li><b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation (un carré sans
+            sondage reste vide).
+            <ul><li><b>2,5 m</b> : on voit chaque ligne de sondage, avec beaucoup de vide entre elles ;</li>
+            <li><b>5 m</b> (par défaut) : les lignes restent visibles, avec moins de trous ;</li>
+            <li><b>10 m</b> : la surface est presque continue, mais chaque carré moyenne des sondages plus éloignés
+            (une pente ou une fosse étroite s'aplatit).</li></ul></li></ul>""")
 
 
 def _section_exclusions_reelles(points, centre):

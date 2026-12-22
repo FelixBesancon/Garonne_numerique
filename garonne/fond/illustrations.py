@@ -66,6 +66,37 @@ def choisir_centre(points: pd.DataFrame, cote_m: float = COTE_EXCLUSIONS_M) -> t
     return (meilleur[0] + 0.5) * cote_m, (meilleur[1] + 0.5) * cote_m
 
 
+def centre_frontiere(points: pd.DataFrame, centre: tuple[float, float], large_m: float = COTE_LARGE_M,
+                     zoom_m: float = COTE_ZOOM_M, maille_m: float = 15.0) -> tuple[float, float]:
+    """Dans la vue large, le centre d'un zoom à cheval sur le bord d'un levé prioritaire : autant de petites mailles
+    couvertes par le chenal (ou une souille) que de mailles couvertes seulement par les généraux. On y voit côte à
+    côte des lignes de sondage serrées et des lignes plus espacées."""
+    d = extraire(points, centre, large_m)
+    if d.empty:
+        return centre
+    x0, y0 = centre[0] - large_m / 2, centre[1] - large_m / 2
+    n = int(np.ceil(large_m / maille_m))
+    i = np.clip(((d["x"] - x0) // maille_m).astype(int), 0, n - 1)
+    j = np.clip(((d["y"] - y0) // maille_m).astype(int), 0, n - 1)
+    prioritaire = np.zeros((n, n), dtype=bool)
+    secondaire = np.zeros((n, n), dtype=bool)
+    est_gen = (d["famille"] == "generaux").to_numpy()
+    prioritaire[i[~est_gen], j[~est_gen]] = True
+    secondaire[i[est_gen], j[est_gen]] = True
+    secondaire &= ~prioritaire
+    k = max(1, int(round(zoom_m / maille_m)))
+    from numpy.lib.stride_tricks import sliding_window_view
+    if n < k:
+        return centre
+    a = sliding_window_view(prioritaire, (k, k)).sum(axis=(2, 3))
+    b = sliding_window_view(secondaire, (k, k)).sum(axis=(2, 3))
+    score = np.minimum(a, b)
+    if score.max() == 0:
+        return centre
+    ia, ja = np.unravel_index(np.argmax(score), score.shape)
+    return x0 + (ia + k / 2) * maille_m, y0 + (ja + k / 2) * maille_m
+
+
 def extraire(points: pd.DataFrame, centre: tuple[float, float], cote_m: float) -> pd.DataFrame:
     cx, cy = centre
     h = cote_m / 2
@@ -103,40 +134,62 @@ def _cadre(ax, centre, cote):
 
 
 def figure_quadrillages(points: pd.DataFrame, centre: tuple[float, float] | None = None,
-                        large_m: float = COTE_LARGE_M, zoom_m: float = COTE_ZOOM_M):
-    """Deux lignes (vue large, puis zoom) × quatre colonnes (points bruts, grilles 2,5, 5 et 10 m), en profondeur."""
+                        large_m: float = COTE_LARGE_M, zoom_m: float = COTE_ZOOM_M,
+                        centre_zoom: tuple[float, float] | None = None):
+    """Deux lignes (vue large, puis zoom) × quatre colonnes (points bruts, grilles 2,5, 5 et 10 m), en profondeur.
+
+    Le zoom est placé à cheval sur le bord du chenal (centre_frontiere) : lignes serrées et espacées côte à côte."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import Normalize
+    from matplotlib.lines import Line2D
     from matplotlib.patches import Rectangle
 
     centre = centre or choisir_centre(points)
+    centre_zoom = centre_zoom or centre_frontiere(points, centre, large_m, zoom_m)
     large = extraire(points, centre, large_m)
-    zoom = extraire(points, centre, zoom_m)
+    zoom = extraire(points, centre_zoom, zoom_m)
     vmin, vmax = (large["z"].quantile(0.02), large["z"].quantile(0.98)) if len(large) else (0, 1)
     norme = Normalize(vmin, vmax)
     tailles = list(assemblage.RESOLUTIONS_M)
-    fig, axes = plt.subplots(2, 1 + len(tailles), figsize=(4 * (1 + len(tailles)), 8.6))
-    for ligne, (donnees, cote) in enumerate([(large, large_m), (zoom, zoom_m)]):
+    colonnes = ["Points bruts"] + [f"Grille de {r:g} m".replace(".", ",") for r in tailles]
+    lignes_titres = [f"Vue large\n{large_m / 1000:g} km de côté".replace(".", ","), f"Zoom\n{zoom_m:g} m de côté"]
+    fig, axes = plt.subplots(2, 1 + len(tailles), figsize=(4.2 * (1 + len(tailles)) + 1.5, 9.6))
+    fig.subplots_adjust(left=0.10, right=0.86, top=0.86, bottom=0.04, wspace=0.18, hspace=0.30)
+    for ligne, (donnees, cote, ctr) in enumerate([(large, large_m, centre), (zoom, zoom_m, centre_zoom)]):
         ax = axes[ligne, 0]
         ax.scatter(donnees["x"], donnees["y"], c=donnees["z"], cmap="viridis_r", norm=norme,
                    s=0.4 if ligne == 0 else 6, linewidths=0)
-        ax.set_title(f"Points bruts ({len(donnees):,} sondages)".replace(",", " "), fontsize=10)
-        _cadre(ax, centre, cote)
+        ax.set_title(f"{len(donnees):,} sondages".replace(",", " "), fontsize=9, color="#555")
+        _cadre(ax, ctr, cote)
         for k, r in enumerate(tailles, start=1):
             ax = axes[ligne, k]
             g = _grille(donnees, "grille_priorite_carre", r) if len(donnees) else donnees
             if len(g):
                 _dessiner_carres(ax, g, r, g["z"].to_numpy(), cmap="viridis_r", norm=norme)
-            ax.set_title(f"Grille de {r:g} m ({len(g):,} carrés)".replace(",", " "), fontsize=10)
-            _cadre(ax, centre, cote)
-        axes[ligne, 0].set_ylabel(f"vue de {cote:,.0f} m de côté".replace(",", " "), fontsize=10)
+            ax.set_title(f"{len(g):,} carrés".replace(",", " "), fontsize=9, color="#555")
+            _cadre(ax, ctr, cote)
     for ax in axes[0]:            # où se trouve le zoom, sur la vue large
-        ax.add_patch(Rectangle((centre[0] - zoom_m / 2, centre[1] - zoom_m / 2), zoom_m, zoom_m, fill=False,
-                               edgecolor="#d62728", linewidth=1.5))
-    barre = fig.colorbar(plt.cm.ScalarMappable(norm=norme, cmap="viridis_r"), ax=axes, shrink=0.7, pad=0.01)
+        ax.add_patch(Rectangle((centre_zoom[0] - zoom_m / 2, centre_zoom[1] - zoom_m / 2), zoom_m, zoom_m, fill=False,
+                               edgecolor="#d62728", linewidth=1.8))
+    # titres des colonnes (en haut) et des lignes (à gauche), plus gros que les sous-titres de chaque vue
+    for k, titre in enumerate(colonnes):
+        boite = axes[0, k].get_position()
+        fig.text((boite.x0 + boite.x1) / 2, 0.93, titre, ha="center", va="center", fontsize=14, fontweight="bold")
+    for ligne, titre in enumerate(lignes_titres):
+        boite = axes[ligne, 0].get_position()
+        fig.text(0.045, (boite.y0 + boite.y1) / 2, titre, ha="center", va="center", fontsize=13, fontweight="bold",
+                 rotation=90)
+    # séparateurs entre les colonnes et entre les deux lignes
+    for k in range(1, len(colonnes)):
+        x = (axes[0, k - 1].get_position().x1 + axes[0, k].get_position().x0) / 2
+        fig.add_artist(Line2D([x, x], [0.03, 0.96], transform=fig.transFigure, color="#bbbbbb", linewidth=1.2))
+    y = (axes[0, 0].get_position().y0 + axes[1, 0].get_position().y1) / 2 - 0.012
+    fig.add_artist(Line2D([0.02, 0.86], [y, y], transform=fig.transFigure, color="#bbbbbb", linewidth=1.2))
+    barre = fig.colorbar(plt.cm.ScalarMappable(norm=norme, cmap="viridis_r"),
+                         cax=fig.add_axes([0.88, 0.2, 0.015, 0.6]))
     barre.set_label("profondeur (m sous le zéro d'étiage)")
-    fig.suptitle("Les mêmes sondages, en points bruts et en grilles de 2,5, 5 et 10 m "
-                 f"(en haut : vue large ; en bas : zoom sur le carré rouge)", fontsize=12)
+    fig.suptitle("Les mêmes sondages, en points bruts et en grilles (en bas : zoom sur le carré rouge)", fontsize=12,
+                 y=0.995)
     return fig
 
 
