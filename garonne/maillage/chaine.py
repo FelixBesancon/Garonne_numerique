@@ -43,15 +43,22 @@ NOMS_FRONTIERES = {triangulation.AMONT: "amont", triangulation.AVAL: "aval"}
 
 # ---------------------------------------------------------------- entrées
 def geometrie_parent() -> Path:
-    """Fichier de géométrie du modèle parent (Gironde XL), lu dans le .env (GARONNE_GEOMETRIE_PARENT)."""
-    defaut = config.dossier_entree("gironde_xl_geometrie") / config.FICHIER_GEOMETRIE_PARENT
-    chemin = Path(config.reglage("GARONNE_GEOMETRIE_PARENT") or defaut).expanduser()
-    if not chemin.exists():
-        raise FileNotFoundError(
-            f"Géométrie de Gironde XL introuvable : {chemin}. Déposer le fichier {config.FICHIER_GEOMETRIE_PARENT} "
-            f"(dépôt Gironde XL 3D) dans {defaut.parent}, ou indiquer son emplacement dans le fichier .env "
-            "(GARONNE_GEOMETRIE_PARENT).")
-    return chemin
+    """Fichier de géométrie du modèle parent (Gironde XL).
+
+    Dans l'ordre : GARONNE_GEOMETRIE_PARENT (fichier .env), sinon celle du dépôt (referentiels/gironde_xl/), sinon
+    l'ancien emplacement dans les données (entrees/gironde_xl/geometrie/). Les frontières ouvertes (girgc93.cli)
+    sont lues à côté de la géométrie retenue."""
+    reglage = config.reglage("GARONNE_GEOMETRIE_PARENT")
+    candidats = ([Path(reglage).expanduser()] if reglage else
+                 [config.DOSSIER_GIRONDE_XL_DEPOT / config.FICHIER_GEOMETRIE_PARENT,
+                  config.dossier_entree("gironde_xl_geometrie") / config.FICHIER_GEOMETRIE_PARENT])
+    for chemin in candidats:
+        if chemin.exists():
+            return chemin
+    raise FileNotFoundError(
+        f"Géométrie de Gironde XL introuvable : {candidats[0]}. Elle est versionnée dans le dépôt "
+        "(referentiels/gironde_xl/) : faire un git pull, ou indiquer son emplacement dans le .env "
+        "(GARONNE_GEOMETRIE_PARENT).")
 
 
 @lru_cache(maxsize=2)

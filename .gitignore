@@ -12,5 +12,7 @@ __pycache__/
 # Données : jamais dans le dépôt (voir GARONNE_DONNEES)
 data/
 *.slf
+# … sauf la géométrie de Gironde XL, versionnée comme dans son dépôt d'origine (referentiels/gironde_xl/README.md)
+!referentiels/gironde_xl/*.slf
 *.parquet
 *.xyz

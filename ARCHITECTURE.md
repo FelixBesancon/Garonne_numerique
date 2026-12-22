@@ -180,7 +180,6 @@ les calculs) et ce qui **sort** (les exports des notebooks). Organisation du 11/
 ~/data/garonne_numerique/              (GARONNE_DONNEES, modifiable dans .env)
 ├── entrees/                           ce qu'on dépose, ou que le projet télécharge
 │   ├── giros/                         fichiers .xyz de Giros, tels que téléchargés
-│   ├── gironde_xl/geometrie/          géométrie de Gironde XL (étape 2)
 │   ├── gironde_xl/simulations/        simulations de Gironde XL de chaque période (étape 3)
 │   └── shom/                          observations SHOM téléchargées
 └── exports/                           ce que produisent les notebooks, un dossier par étape
