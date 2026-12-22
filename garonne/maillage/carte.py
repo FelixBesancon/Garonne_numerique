@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 from pyproj import Transformer
-from shapely.geometry import LineString, Polygon, box, mapping
+from shapely.geometry import LineString, Polygon, box, mapping, Point
 from shapely.ops import transform
 
 VERS_WGS84 = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
@@ -55,6 +55,36 @@ def zone_entre(amont_xy, aval_xy) -> dict:
     c = (a + b) / 2
     return dict(centre_x=round(float(c[0]), 2), centre_y=round(float(c[1]), 2),
                 cap_aval_deg=round(cap_depuis(a, b), 1), s_min=round(-longueur / 2), s_max=round(longueur / 2))
+
+
+LONGUEUR_PUNAISE_M = 1500.0      # longueur de zone proposée autour de la punaise
+
+
+def axe_du_fleuve(eau, x: float, y: float, rayon_m: float = 1000.0) -> np.ndarray:
+    """La direction du fleuve autour d'un point : l'axe principal (le plus long) de l'eau dans un carré de
+    2 × rayon_m centré sur le point (vecteur unitaire, Lambert-93)."""
+    import shapely
+    piece = eau.intersection(box(x - rayon_m, y - rayon_m, x + rayon_m, y + rayon_m))
+    if piece.is_empty:
+        raise ValueError("Pas d'eau autour de la punaise : la poser sur le fleuve.")
+    gx, gy = np.meshgrid(np.linspace(x - rayon_m, x + rayon_m, 80), np.linspace(y - rayon_m, y + rayon_m, 80))
+    dedans = shapely.contains_xy(piece, gx.ravel(), gy.ravel())
+    pts = np.c_[gx.ravel()[dedans], gy.ravel()[dedans]]
+    if len(pts) < 3:
+        return np.array([1.0, 0.0])
+    valeurs, vecteurs = np.linalg.eigh(np.cov((pts - pts.mean(axis=0)).T))
+    u = vecteurs[:, int(np.argmax(valeurs))]
+    return u / np.hypot(*u)
+
+
+def reperes_autour(eau, x: float, y: float, longueur_m: float = LONGUEUR_PUNAISE_M,
+                   distance_mer=None) -> tuple[tuple, tuple]:
+    """Les repères (amont, aval) de part et d'autre d'un point posé sur le fleuve, le long du fleuve."""
+    if not eau.contains(Point(x, y)):
+        raise ValueError("La punaise n'est pas dans l'eau : la poser sur le fleuve.")
+    u = axe_du_fleuve(eau, x, y, max(longueur_m / 2, 500.0))
+    demi = max(longueur_m, LONGUEUR_MIN_M) / 2
+    return ordonner((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi), distance_mer)
 
 
 def reperes_du_rectangle(eau, rectangle, distance_mer=None) -> tuple[tuple, tuple]:
@@ -160,12 +190,21 @@ class CarteZone:
         dessin.on_draw(self._rectangle)
         self.dessin = dessin
         self.carte.add(dessin)
-        self.ramener = w.Button(description="Ramener les repères ici", icon="crosshairs",
-                                tooltip="Place les repères Amont et Aval au centre de la vue")
-        self.ramener.on_click(self._ramener)
-        self.message = w.HTML()
+        # La punaise : un clic sur le fleuve la pose (ou la déplace), un clic sur elle la retire
+        self.punaise = Marker(location=(0, 0), draggable=True, title="Punaise : cliquer dessus pour la retirer",
+                              name="Punaise", icon=AwesomeIcon(name="thumb-tack", marker_color="green",
+                                                               icon_color="white"))
+        self.punaise.on_click(lambda **_: self._retirer_punaise())
+        self._punaise_visible = False
+        self.carte.on_interaction(self._clic)
+        self.autour = w.Button(description="Placer les repères autour de la punaise", icon="map-pin",
+                               disabled=True, layout=w.Layout(width="320px"),
+                               tooltip="Repères Amont et Aval de part et d'autre de la punaise, le long du fleuve")
+        self.autour.on_click(self._autour)
+        self.message = w.HTML("<i>Cliquer sur le fleuve pour poser une punaise.</i>")
         self._calques = []
-        self.widget = w.VBox([self.ramener, self.message, self.carte])
+        self.widget = w.VBox([w.HBox([self.autour, self.message], layout=w.Layout(align_items="center")),
+                              self.carte])
 
     # ---------------------------------------------------------------- repères et rectangle
     def _xy(self, marker):
@@ -222,13 +261,43 @@ class CarteZone:
         self._placer_reperes(amont, aval)
         self._signaler()
 
-    def _ramener(self, _=None):
-        lat, lon = self.carte.center
+    # ---------------------------------------------------------------- punaise
+    def _clic(self, **evenement):
+        if evenement.get("type") != "click":
+            return
+        lat, lon = evenement["coordinates"]
+        x, y = VERS_L93.transform(lon, lat)
+        if not self.eau.contains(Point(x, y)):
+            self.message.value = "<i>Hors de l'eau : cliquer sur le fleuve pour poser la punaise.</i>"
+            return
+        self.punaise.location = (lat, lon)
+        if not self._punaise_visible:
+            self.carte.add(self.punaise)
+            self._punaise_visible = True
+        self.autour.disabled = False
+        self.message.value = "<i>Punaise posée (un clic dessus la retire).</i>"
+
+    def _retirer_punaise(self):
+        if self._punaise_visible:
+            self.carte.remove(self.punaise)
+            self._punaise_visible = False
+        self.autour.disabled = True
+        self.message.value = "<i>Cliquer sur le fleuve pour poser une punaise.</i>"
+
+    def _autour(self, _=None):
+        lat, lon = self.punaise.location
         x, y = VERS_L93.transform(lon, lat)
         a, b = self._xy(self.amont), self._xy(self.aval)
-        u = np.subtract(b, a) / max(np.hypot(*np.subtract(b, a)), 1e-9)
-        demi = min(max(np.hypot(*np.subtract(b, a)) / 2, 300.0), 2000.0)
-        self._placer_reperes((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi))
+        longueur = float(np.hypot(*np.subtract(b, a))) if self._reperes_visibles else LONGUEUR_PUNAISE_M
+        longueur = min(max(longueur, 600.0), 4000.0)
+        try:
+            amont, aval = reperes_autour(self.eau, x, y, longueur, self.distance_mer)
+        except ValueError as erreur:
+            self.message.value = f"<i>{erreur}</i>"
+            return
+        self._placer_reperes(amont, aval)
+        self._retirer_punaise()
+        self.message.value = f"<i>Repères placés de part et d'autre de la punaise ({longueur:.0f} m).</i>"
         self._signaler()
 
     # ---------------------------------------------------------------- dessin
