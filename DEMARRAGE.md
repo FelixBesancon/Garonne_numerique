@@ -133,26 +133,32 @@ Vérification : le notebook `1_bathymetrie/1_fond_a_date` affiche « Clé Vigie 
 
 ## 5. Ranger les fichiers Giros et construire le socle
 
-Le **socle** rassemble tous les levés des hydrographes (chenal, souilles, généraux, depuis 2022) dans un
-format rapide à lire. On le construit **une fois, à l'installation**, avec tout l'historique de Giros : les levés
-suivants arrivent par **Vigie**, que l'étape 1 lit directement. On ne le refait que si de nouveaux levés
-apparaissent sur Giros sans passer par Vigie, ou si l'on change une correction.
+Le **socle Giros de bathymétrie** rassemble tous les levés des hydrographes (chenal, souilles, généraux, depuis 2022)
+dans un format rapide à lire. **Il est obligatoire** : on le construit une fois, à l'installation, avec tout
+l'historique de Giros, et l'étape 1 s'arrête tant qu'il manque. Les levés suivants arrivent par **Vigie**, que
+l'étape 1 lit directement. On ne le refait que si de nouveaux levés apparaissent sur Giros sans passer par Vigie, ou si
+l'on change une correction.
 
 1. **Télécharger** sur Giros (SFTPGo) **un dossier à la fois** : cocher un dossier (`2022`, …, `2026`,
    `GENERAUX`, `QUAIS`, `ZONE TERMINAL VERDON`), cliquer sur **Download Zip** (en haut à gauche de la liste),
    puis passer au suivant. Tout d'un coup fait une archive trop lourde.
 
-   ![Giros : cocher un dossier, puis Download Zip](docs/images/giros_telechargement.png)
+   <a href="docs/images/giros_telechargement.png"><img src="docs/images/giros_telechargement.png" width="350" alt="Capture 1 : Giros, Download Zip"></a>
 
-2. **Déposer** les `.zip` tels quels (sans les ouvrir ni les renommer) dans
-   `~/data/garonne_numerique/entrees/giros_telechargements/` (glisser-déposer dans JupyterLab).
+2. **Ouvrir** dans JupyterLab le dossier `data/garonne_numerique/entrees/giros_telechargements/` (créé à l'étape 3, sinon par le notebook),
+   et **y glisser** les `.zip` tels quels, sans les ouvrir ni les renommer.
+
+   <a href="docs/images/giros_dossier_depot.png"><img src="docs/images/giros_dossier_depot.png" width="300" alt="Capture 2 : le dossier de dépôt"></a>
+   <a href="docs/images/giros_glisser_zip.png"><img src="docs/images/giros_glisser_zip.png" width="300" alt="Capture 3 : glisser le zip"></a>
+
 3. **Ouvrir `0_socle/0_socle.ipynb`**, *Run → Run All Cells*, puis, dans l'ordre :
-   - **« Ranger les téléchargements »** : les archives sont ouvertes et rangées dans `entrees/giros/`. Un fichier
-     déjà présent n'est jamais écrasé ; il signale les dossiers de Giros qui manquent encore ;
-   - lire la section 4, qui explique chaque choix fait sur les fichiers (règles et corrections manuelles) ;
+   - **« Ranger les téléchargements »** : le bilan dit ce qui a été déposé, ce qui a été rangé dans
+     `entrees/giros/` et ce qui est à regarder (un fichier déjà présent n'est jamais écrasé ; les dossiers de Giros
+     qui manquent encore sont signalés) ;
+   - parcourir la section 4, qui explique chaque choix fait sur les fichiers (un clic par genre de choix) ;
    - **« 1. Analyser les fichiers »** : rien n'est écrit, il dit ce qui sera gardé ou exclu et pourquoi ;
    - **« 2. Construire le socle »** : le socle est écrit dans `~/data/garonne_numerique/exports/0_socle/`, avec
-     son rapport (affiché dans le notebook). Compter quelques minutes.
+     son rapport (bilan affiché dans le notebook). Compter quelques minutes.
 
 On ne modifie jamais le socle ni les fichiers téléchargés à la main. Pour corriger une zone, une date ou
 écarter un fichier, on écrit une ligne dans `0_socle/corrections_giros.csv` (avec le motif) : l'analyse

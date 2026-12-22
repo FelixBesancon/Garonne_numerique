@@ -8,7 +8,6 @@ valeurs par défaut qu'avant.
 | Variable du .env | Rôle | Valeur par défaut |
 |---|---|---|
 | GARONNE_SOCLE | socle construit depuis Giros (lu par l'étape 1) | <données>/exports/0_socle |
-| GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
 | GARONNE_GIROS_BRUT | fichiers .xyz de Giros, tels que téléchargés | <données>/entrees/giros |
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie | ~/.secrets/vigie-jupyter-storage.json |
 """
@@ -32,8 +31,6 @@ DOSSIER_TRAVAIL = config_projet.dossier_etape("fonds")
 DOSSIER_SOCLE = Path(config_projet.reglage("GARONNE_SOCLE") or config_projet.dossier_etape("socle")).expanduser()
 # Fichiers .xyz de Giros, tels que téléchargés (entrée de 0_socle, rangés par son bouton « Ranger »)
 DOSSIER_GIROS_BRUT = Path(config_projet.reglage("GARONNE_GIROS_BRUT") or config_projet.dossier_entree("giros")).expanduser()
-# Ancien socle (base Parquet du projet précédent), gardé pour comparaison. LECTURE SEULE.
-DOSSIER_SOCLE_ANCIEN = Path(config_projet.reglage("GARONNE_SOCLE_ANCIEN", "~/data/parquet-bathy")).expanduser()
 
 # Emprises des levés (rectangle de chaque levé), calculées une fois puis gardées à côté du socle
 # (effacées quand le socle est reconstruit). Correction du 10/12/2026 : ce fichier était utilisé par

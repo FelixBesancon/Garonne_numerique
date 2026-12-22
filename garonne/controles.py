@@ -55,12 +55,15 @@ def texte(controles: list[Controle]) -> str:
 
 
 def tableau_html(controles: list[Controle]) -> str:
-    """Les contrôles en tableau HTML autonome (notebook ou rapport)."""
+    """Les contrôles en tableau HTML autonome (notebook ou rapport), aligné à gauche.
+
+    JupyterLab aligne les cellules de tableau à droite par défaut : chaque cellule porte son alignement."""
+    td = "text-align:left;vertical-align:top;padding:3px 10px"
     lignes = "".join(
-        f'<tr style="background:{COULEURS[c.statut]}"><td>{VOYANTS[c.statut]}</td>'
-        f'<td style="white-space:nowrap"><b>{escape(c.nom)}</b></td>'
-        f'<td style="white-space:normal">{escape(c.detail)}</td></tr>'
+        f'<tr style="background:{COULEURS[c.statut]}"><td style="{td};width:1.5em">{VOYANTS[c.statut]}</td>'
+        f'<td style="{td};white-space:nowrap"><b>{escape(c.nom)}</b></td>'
+        f'<td style="{td};white-space:normal">{escape(c.detail)}</td></tr>'
         for c in controles)
-    return ('<table style="border-collapse:collapse;width:100%"><thead><tr><th></th><th style="text-align:left">Contrôle</th>'
-            '<th style="text-align:left">Détail</th></tr></thead>'
+    return (f'<table style="border-collapse:collapse;width:auto;max-width:100%;margin:0"><thead><tr><th style="{td}"></th>'
+            f'<th style="{td}">Contrôle</th><th style="{td}">Détail</th></tr></thead>'
             f"<tbody>{lignes}</tbody></table>")

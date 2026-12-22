@@ -172,13 +172,12 @@ def _section_sources(p):
         return s
 
     c = ""
-    c += boite(10, 10, 210, 92, "Plateforme Giros (SFTPGo)", ["fichiers .xyz des hydrographes", "2022 → aujourd'hui, + généraux", "téléchargés à la main"], True, "#555")
+    c += boite(10, 10, 210, 92, "Plateforme Giros (SFTPGo)", ["fichiers .xyz des hydrographes", "2022 → aujourd'hui, + généraux", "téléchargés une fois (étape 0)"], True, "#555")
     c += _fleche(222, 56, 286, 56)
     c += _texte(254, 48, "préparation", 10, "#555", "middle")
     c += boite(290, 10, 230, 92, "Socle Giros (exports/0_socle)", ["0_socle.ipynb :", "inventaire, corrections,", "un Parquet par levé"], "socle" in actives, C)
     c += boite(290, 118, 230, 80, "Vigie (bucket Google Cloud)", ["levés au fil de l'eau", "pas encore de généraux", "ni d'historique"], "vigie" in actives, G)
-    c += boite(290, 214, 230, 64, "Ancien socle (parquet-bathy)", ["pour comparaison,", "à supprimer après validation"], "ancien_socle" in actives, S)
-    for y in (56, 158, 246):
+    for y in (56, 158):
         c += _fleche(520, y, 580, 150)
     c += _rect(580, 112, 180, 76, "#003366", rayon=6)
     c += _texte(670, 140, "Catalogue", 14, "#fff", "middle", True)
@@ -193,7 +192,6 @@ def _section_sources(p):
             versions écartées, corrections notées dans <code>corrections_giros.csv</code>).</li>
             <li><b>Vigie</b> : les levés envoyés au fil de l'eau dans Vigie-Bathymétrie. Choisir « Socle Giros + Vigie »
             réunit les deux ; si un même levé (même zone, même date) est dans les deux, celui de Vigie est gardé.</li>
-            <li><b>Ancien socle</b> : la base du projet précédent, gardée pour comparer, puis à supprimer.</li>
             </ul>
             <p class="note"><b>Demain</b> : quand Vigie contiendra aussi les généraux et l'historique, « Vigie seul »
             suffira et le socle Giros pourra disparaître : le reste du calcul ne change pas, seule la source change.</p>""")

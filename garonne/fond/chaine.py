@@ -119,7 +119,7 @@ def calculer(
     rep_export = meth.representation_de(methodes)
     lisser = bool(lisser and rep_export == "grille")      # points bruts : jamais lissés (sans objet)
     date_cible = pd.Timestamp(date_cible).date()
-    print(f"═══ Assemblage au {date_cible:%d/%m/%Y} – {catalogue.LIBELLES_SOURCES[sources]} – mode {mode} "
+    print(f"═══ Assemblage au {date_cible:%d/%m/%Y} – {catalogue.LIBELLES_SOURCES.get(sources, sources)} – mode {mode} "
           f"– carrés de {resolution_m:g} m ═══")
 
     # 1. Catalogue
@@ -221,7 +221,7 @@ def exporter(resultat: Resultat, forcer: bool = False, sondages: bool = False) -
     g = resultat.grille
     grilles = [n for n in resultat.methodes if n.startswith("grille_")]
     export.manifeste.update(
-        description=f"Fond au {pd.Timestamp(p['date_cible']):%d/%m/%Y} ({catalogue.LIBELLES_SOURCES[p['sources']]})",
+        description=f"Fond au {pd.Timestamp(p['date_cible']):%d/%m/%Y} ({catalogue.LIBELLES_SOURCES.get(p['sources'], p['sources'])})",
         reference_verticale="profondeur en m sous le zéro hydrographique local (positive vers le bas)",
         crs="EPSG:2154",
         emprise={"x_min": float(g["x"].min()), "x_max": float(g["x"].max()),

@@ -9,7 +9,6 @@ Choix des sources (CHOIX_SOURCES) :
 - « socle »        : le socle construit depuis Giros (par défaut)
 - « socle_vigie »  : le socle + Vigie, Vigie prioritaire en cas de doublon
 - « vigie »        : Vigie seul (pour plus tard : Vigie n'a pas encore les généraux ni l'historique)
-- « ancien_socle » : l'ancien socle, pour comparaison
 
 Fonctions publiques :
 - construire_catalogue(sources)   : le tableau de tous les levés
@@ -29,23 +28,20 @@ CHOIX_SOURCES = {
     "socle": ["socle"],
     "socle_vigie": ["vigie", "socle"],
     "vigie": ["vigie"],
-    "ancien_socle": ["ancien_socle"],
 }
 SOURCE_DEFAUT = "socle"
 LIBELLES_SOURCES = {
     "socle": "Socle Giros",
     "socle_vigie": "Socle Giros + Vigie (Vigie prioritaire)",
     "vigie": "Vigie seul",
-    "ancien_socle": "Ancien socle (comparaison)",
 }
 
 # Comment lister les levés de chaque source, et comment charger leurs points
 _LISTER = {
     "vigie": vigie.lister_leves,
     "socle": lambda: socle.lister_leves(config.DOSSIER_SOCLE, origine="socle"),
-    "ancien_socle": lambda: socle.lister_leves(config.DOSSIER_SOCLE_ANCIEN, origine="ancien_socle"),
 }
-_CHARGER = {"vigie": vigie.charger_points, "socle": socle.charger_points, "ancien_socle": socle.charger_points}
+_CHARGER = {"vigie": vigie.charger_points, "socle": socle.charger_points}
 
 
 def _lister_source(nom: str, indisponibles: dict | None = None) -> pd.DataFrame:
@@ -74,7 +70,7 @@ def verifier_sources(sources: str) -> None:
 def construire_catalogue(sources: str = SOURCE_DEFAUT, afficher_doublons: bool = False) -> pd.DataFrame:
     """Tous les levés des sources choisies, sans doublon, triés par famille, zone et date.
 
-    sources : une clé de CHOIX_SOURCES (« socle », « socle_vigie », « vigie », « ancien_socle »)
+    sources : une clé de CHOIX_SOURCES (« socle », « socle_vigie », « vigie »)
     afficher_doublons=True : affiche la liste des levés écartés car présents dans deux sources.
     """
     verifier_sources(sources)

@@ -22,7 +22,6 @@ permettent de mettre un dossier ailleurs) :
 | GARONNE_DONNEES | dossier racine des données | ~/data/garonne_numerique |
 | GARONNE_CLE_VIGIE | clé du compte de service Vigie (JSON) | ~/.secrets/vigie-jupyter-storage.json |
 | GARONNE_SOCLE | socle des levés Giros | <données>/exports/0_socle |
-| GARONNE_SOCLE_ANCIEN | ancien socle, pour comparaison (lecture seule) | ~/data/parquet-bathy |
 | GARONNE_GIROS_BRUT | fichiers bruts de Giros | <données>/entrees/giros |
 | GARONNE_GEOMETRIE_PARENT | géométrie de Gironde XL (étape 2) | <données>/entrees/gironde_xl/geometrie/girxl_GC_MOR1808tm_93V5.slf |
 | GARONNE_JETON_GITLAB | jeton GitLab (scopes read_api, read_repository) | aucun |

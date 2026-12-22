@@ -31,6 +31,7 @@ from pathlib import Path, PurePosixPath
 import numpy as np
 import pandas as pd
 
+from garonne import affichage
 from garonne import config as config_projet
 from garonne import controles as ctl
 from garonne.controles import ATTENTION, BLOQUANT, OK, Controle
@@ -238,6 +239,44 @@ def ranger(depot: Path | None = None, destination: Path | None = None, supprimer
     return bilan
 
 
+def rangement_par_dossier(b: Rangement) -> pd.DataFrame:
+    """Ce qui a été rangé, par dossier de Giros : fichiers ajoutés et fichiers déjà présents à l'identique."""
+    lignes = [(r.split("/")[0], "ajoutés") for r in b.ajoutes] + [(r.split("/")[0], "identiques") for r in b.identiques]
+    if not lignes:
+        return pd.DataFrame(columns=["dossier de Giros", "ajoutés", "identiques"])
+    df = pd.DataFrame(lignes, columns=["dossier de Giros", "genre"])
+    vue = df.pivot_table(index="dossier de Giros", columns="genre", aggfunc="size", fill_value=0)
+    return vue.reindex(columns=["ajoutés", "identiques"], fill_value=0).reset_index()
+
+
+def bilan_rangement_html(b: Rangement) -> str:
+    """Le bilan d'un rangement en trois blocs : ① ce qui a été déposé, ② ce qui a été rangé, ③ ce qui est à regarder."""
+    voyant = ctl.VOYANTS[ctl.bilan(b.controles)]
+    h = [f"<h3>Rangement {voyant}</h3>", "<h4>① Déposé</h4>"]
+    if b.sources:
+        etats = pd.DataFrame([(s, "✅ rangé, déplacé dans deja_ranges/" if e == "rangé" else "⚠️ gardé dans le dépôt : voir ③")
+                              for s, e in b.sources], columns=["archive ou dossier", "état"])
+        h.append(affichage.tableau(etats))
+    else:
+        h.append("<p>Rien à ranger : le dossier de dépôt est vide.</p>")
+    h.append("<h4>② Rangé dans entrees/giros/</h4>")
+    par_dossier = rangement_par_dossier(b)
+    h.append(affichage.tableau(par_dossier) if len(par_dossier) else "<p>Aucun fichier.</p>")
+    h.append("<p style='margin:0'><i>« identiques » : déjà présents avec le même contenu, simplement sautés.</i></p>")
+    a_regarder = [x for x in b.controles if x.statut != OK]
+    manquants = next((x for x in b.controles if x.nom == "Dossiers de Giros"), None)
+    h.append("<h4>③ À regarder</h4>")
+    if a_regarder:
+        h.append(ctl.tableau_html(a_regarder))
+        if b.conflits:
+            h.append(affichage.tableau(pd.DataFrame(b.conflits, columns=["fichier déjà rangé (conservé)", "archive"])))
+        if b.hors_rangement:
+            h.append(affichage.tableau(pd.DataFrame(b.hors_rangement, columns=["déposé", "fichier impossible à ranger"])))
+    else:
+        h.append(f"<p>Rien : {escape(manquants.detail) if manquants else 'tout est rangé'}.</p>")
+    return "".join(h)
+
+
 def controles_rangement(b: Rangement) -> list[Controle]:
     c = []
     if not b.sources:
@@ -434,6 +473,30 @@ TYPES_CORRECTION = {
 }
 
 
+# Une ligne par genre de choix, pour le titre visible (le détail est dans TYPES_CORRECTION)
+RESUMES_CORRECTION = {
+    "zone mal écrite": "rattaché à la zone où tombent ses points",
+    "levé cumulé": "daté du dernier jour de mesure",
+    "mauvais dossier": "famille corrigée d'après le contenu",
+    "complément de feuille": "zone à part, pour compléter la feuille",
+    "morceau de feuille": "exclu, pour ne pas remplacer la feuille entière",
+    "levé non validé": "exclu",
+    "autre": "voir le motif",
+}
+
+
+def corrections_html(fichier: Path | None = None) -> str:
+    """Les corrections manuelles, un bloc enroulé par genre de choix : « Zone mal écrite (5) : … », clic = détail."""
+    vue = corrections_expliquees(fichier)
+    blocs = [f"<p><b>{len(vue)} corrections</b> dans <code>corrections_giros.csv</code>. Cliquer sur un genre de choix "
+             "pour voir pourquoi et quels fichiers.</p>"]
+    for genre, groupe in vue.groupby("type", sort=False):
+        titre = f"<b>{escape(genre.capitalize())} ({len(groupe)})</b> : {escape(RESUMES_CORRECTION[genre])}"
+        detail = f"<p>{escape(TYPES_CORRECTION[genre])}</p>" + affichage.tableau(groupe.drop(columns="type"))
+        blocs.append(affichage.replie(titre, detail))
+    return "".join(blocs)
+
+
 def _type_correction(c: pd.Series) -> str:
     """Le genre de choix fait, pour regrouper et expliquer les corrections (clé de TYPES_CORRECTION)."""
     m = unicodedata.normalize("NFKD", c["motif"].lower()).encode("ascii", "ignore").decode()
@@ -627,12 +690,12 @@ class Construction:
     dossier: Path
     catalogue: pd.DataFrame              # le socle relu par le code du projet (socle.lister_leves)
     couverture: pd.DataFrame
-    comparaison: pd.DataFrame | None
+    evolution: pd.DataFrame              # levés ajoutés / disparus depuis la construction précédente
     controles: list = field(default_factory=list)
 
 
 def construire(analyse: Analyse, dossier_brut: Path | None = None, dossier_socle: Path | None = None,
-               socle_ancien: Path | None = None, progression=None) -> Construction:
+               progression=None) -> Construction:
     """Écrit le socle (un Parquet par levé), vérifie qu'il se relit, et produit rapport.html + manifeste.json."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -647,6 +710,7 @@ def construire(analyse: Analyse, dossier_brut: Path | None = None, dossier_socle
     if not collisions.empty:
         raise ValueError("Deux levés iraient au même endroit : " + ", ".join(collisions["fichier"]))
 
+    precedent = _gardes_precedents(dossier_socle)         # à lire avant d'effacer
     for famille in config.FAMILLES:                       # on repart de zéro
         shutil.rmtree(dossier_socle / famille, ignore_errors=True)
     (dossier_socle / "emprises_leves.parquet").unlink(missing_ok=True)   # recalculées à la demande
@@ -679,23 +743,41 @@ def construire(analyse: Analyse, dossier_brut: Path | None = None, dossier_socle
     c.append(Controle("Points conservés", OK if ecart == 0 else BLOQUANT,
                       f"{int(gardes['nb_points'].sum()):,} points".replace(",", " ")
                       + ("" if ecart == 0 else f", écart de {ecart} avec les fichiers gardés")))
-    comparaison = None
-    ancien = Path(socle_ancien or config.DOSSIER_SOCLE_ANCIEN)
-    if ancien.exists() and any(ancien.rglob("*.parquet")):
-        ancien_lu = socle.lister_leves(ancien)
-        cle = ["famille", "zone_projet", "date_mesure"]
-        comparaison = ancien_lu[cle + ["nb_points"]].merge(catalogue[cle + ["nb_points"]], on=cle, how="outer",
-                                                           suffixes=("_ancien", "_nouveau"), indicator=True)
-        comparaison["_merge"] = comparaison["_merge"].map(
-            {"both": "dans les deux", "left_only": "ancien socle seulement", "right_only": "nouveau socle seulement"})
-        comparaison.to_csv(dossier_socle / "comparaison_ancien_socle.csv", index=False)
-        seul_ancien = (comparaison["_merge"] == "ancien socle seulement").sum()
-        c.append(Controle("Comparaison avec l'ancien socle", ATTENTION if seul_ancien else OK,
-                          ", ".join(f"{v} {k}" for k, v in comparaison["_merge"].value_counts().items())))
-    res = Construction(analyse, dossier_socle, catalogue, couverture, comparaison, analyse.controles + c)
+    evolution = comparer_constructions(precedent, gardes)
+    if precedent is None:
+        c.append(Controle("Évolution depuis la construction précédente", OK, "première construction du socle Giros"))
+    else:
+        ajoutes = (evolution["evolution"] == "ajouté").sum()
+        disparus = (evolution["evolution"] == "disparu").sum()
+        c.append(Controle("Évolution depuis la construction précédente", ATTENTION if disparus else OK,
+                          f"{ajoutes} levé(s) ajouté(s), {disparus} disparu(s)"
+                          + (" : fichier supprimé de Giros, ou exclu par une nouvelle correction" if disparus else "")))
+    res = Construction(analyse, dossier_socle, catalogue, couverture, evolution, analyse.controles + c)
     (dossier_socle / "rapport.html").write_text(rapport_html(res), encoding="utf-8")
     ecrire_manifeste(res)
     return res
+
+
+def _gardes_precedents(dossier_socle: Path) -> pd.DataFrame | None:
+    """Les levés gardés par la construction précédente (d'après son inventaire), None s'il n'y en a pas."""
+    chemin = Path(dossier_socle) / FICHIER_INVENTAIRE
+    if not chemin.exists():
+        return None
+    inv = pd.read_csv(chemin, usecols=["fichier", "decision", "zone_projet", "date_debut"])
+    return inv[inv["decision"] == "garder"]
+
+
+def comparer_constructions(precedent: pd.DataFrame | None, gardes: pd.DataFrame) -> pd.DataFrame:
+    """Levés ajoutés et disparus entre la construction précédente du socle Giros et celle-ci (par fichier)."""
+    colonnes = ["evolution", "fichier", "zone_projet", "date_debut"]
+    if precedent is None:
+        return pd.DataFrame(columns=colonnes)
+    avant, apres = set(precedent["fichier"]), set(gardes["fichier"])
+    ajoutes = gardes[gardes["fichier"].isin(apres - avant)].assign(evolution="ajouté")
+    disparus = precedent[precedent["fichier"].isin(avant - apres)].assign(evolution="disparu")
+    for df in (ajoutes, disparus):
+        df["date_debut"] = pd.to_datetime(df["date_debut"])
+    return pd.concat([ajoutes[colonnes], disparus[colonnes]], ignore_index=True)
 
 
 def ecrire_manifeste(res: Construction) -> Path:
@@ -704,7 +786,9 @@ def ecrire_manifeste(res: Construction) -> Path:
                      version_code=_version_code(), entrees=dict(giros=str(DOSSIER_BRUT),
                                                                corrections=str(FICHIER_CORRECTIONS)),
                      fichiers_xyz=len(a.inventaire), gardes=len(a.gardes), exclus=len(a.exclus),
-                     corrections=len(a.revue), nouveaux=len(a.nouveaux), points=int(a.gardes["nb_points"].sum()),
+                     corrections=len(a.revue), nouveaux=len(a.nouveaux),
+                     ajoutes=int((res.evolution['evolution'] == 'ajouté').sum()),
+                     disparus=int((res.evolution['evolution'] == 'disparu').sum()), points=int(a.gardes["nb_points"].sum()),
                      bilan_controles=ctl.bilan(res.controles),
                      controles=[dict(nom=x.nom, statut=x.statut, detail=x.detail) for x in res.controles])
     chemin = res.dossier / "manifeste.json"
@@ -721,76 +805,107 @@ def _version_code() -> str:
 
 
 # ================================================================ figures et rapport
-COULEURS_FAMILLES = {"generaux": "#9aa5b1", "chenal": "#2b6cb0", "souilles": "#dd6b20"}
+# Couleurs bien distinctes (palette lisible par les daltoniens) ; ordre de tracé : du plus étendu au plus petit
+STYLE_FAMILLES = {
+    "generaux": dict(edgecolor="#c4c4c4", facecolor="#d9d9d9", alpha=.45, linewidth=.6, fill=True, zorder=1),
+    "chenal": dict(edgecolor="#0072B2", facecolor="none", alpha=1, linewidth=1.3, fill=False, zorder=2),
+    "souilles": dict(edgecolor="#D55E00", facecolor="#D55E00", alpha=.85, linewidth=1.6, fill=True, zorder=3),
+}
+COULEURS_FAMILLES = {f: s["edgecolor"] for f, s in STYLE_FAMILLES.items()}
+LIBELLES_FAMILLES = {"generaux": "généraux", "chenal": "chenal", "souilles": "souilles"}
+EMPRISE_MINIMALE = 1500.0       # m : côté minimal d'une carte de correction, pour éviter les cartes en bande
 
 
 def _axes_km(ax):
     from matplotlib.ticker import FuncFormatter, MaxNLocator
 
     for axe in (ax.xaxis, ax.yaxis):
-        axe.set_major_locator(MaxNLocator(5))
+        axe.set_major_locator(MaxNLocator(4, steps=[1, 2, 5, 10]))
         axe.set_major_formatter(FuncFormatter(lambda v, _: f"{v / 1000:g}"))
+
+
+def _legende_dessous(ax, colonnes=2):
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=colonnes, fontsize=8, frameon=False)
+
+
+def _cadrer(ax, x0, x1, y0, y1, marge=0.0, minimum=0.0):
+    """Cadre carré (même étendue en X et Y), au moins `minimum` de côté, centré sur l'emprise donnée."""
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    cote = max(x1 - x0, y1 - y0) + 2 * marge
+    cote = max(cote, minimum)
+    ax.set_xlim(cx - cote / 2, cx + cote / 2)
+    ax.set_ylim(cy - cote / 2, cy + cote / 2)
+    ax.set_aspect("equal", adjustable="box")
 
 
 def figure_emprises(decisions: pd.DataFrame, surligner: str | None = None):
     """Carte des emprises (rectangles) des levés gardés, par famille ; `surligner` : un fichier mis en avant."""
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+    from matplotlib.patches import Patch, Rectangle
 
-    fig, ax = plt.subplots(figsize=(7, 8))
+    fig, ax = plt.subplots(figsize=(7, 8.5))
     gardes = decisions[(decisions["decision"] == "garder") & decisions["x_min"].notna()]
-    for famille, couleur in COULEURS_FAMILLES.items():
-        for _, l in gardes[gardes["famille"] == famille].iterrows():
-            ax.add_patch(Rectangle((l["x_min"], l["y_min"]), l["x_max"] - l["x_min"], l["y_max"] - l["y_min"],
-                                   fill=False, edgecolor=couleur, linewidth=.6, alpha=.6))
-        ax.plot([], [], color=couleur, label=famille)
+    poignees = []
+    for famille, style in STYLE_FAMILLES.items():
+        lignes = gardes[gardes["famille"] == famille]
+        for _, l in lignes.iterrows():
+            ax.add_patch(Rectangle((l["x_min"], l["y_min"]), l["x_max"] - l["x_min"], l["y_max"] - l["y_min"], **style))
+        poignees.append(Patch(**{k: v for k, v in style.items() if k != "zorder"},
+                              label=f"{LIBELLES_FAMILLES[famille]} ({len(lignes)})"))
     if surligner is not None:
         l = decisions[decisions["fichier"] == surligner]
         if len(l) and pd.notna(l.iloc[0]["x_min"]):
             l = l.iloc[0]
             ax.add_patch(Rectangle((l["x_min"], l["y_min"]), l["x_max"] - l["x_min"], l["y_max"] - l["y_min"],
-                                   fill=True, facecolor="#e53e3e", alpha=.35, edgecolor="#e53e3e", linewidth=1.5))
-            ax.plot([], [], color="#e53e3e", linewidth=4, alpha=.5, label="fichier choisi")
+                                   fill=True, facecolor="#CC79A7", alpha=.5, edgecolor="#CC79A7", linewidth=2, zorder=4))
+            poignees.append(Patch(facecolor="#CC79A7", alpha=.5, label="fichier choisi"))
     if len(gardes):
-        ax.set_xlim(gardes["x_min"].min() - 2000, gardes["x_max"].max() + 2000)
-        ax.set_ylim(gardes["y_min"].min() - 2000, gardes["y_max"].max() + 2000)
-    ax.set_aspect("equal")
+        _cadrer(ax, gardes["x_min"].min(), gardes["x_max"].max(), gardes["y_min"].min(), gardes["y_max"].max(),
+                marge=2000)
     _axes_km(ax)
     ax.set_xlabel("X Lambert 93 (km)")
     ax.set_ylabel("Y Lambert 93 (km)")
     ax.set_title("Emprise des levés du socle (un rectangle par levé)")
-    ax.legend(loc="lower right", fontsize=8)
+    ax.legend(handles=poignees, loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=len(poignees), fontsize=8,
+              frameon=False)
     fig.tight_layout()
     return fig
 
 
 def figure_correction(decisions: pd.DataFrame, fichier: str, dossier_brut: Path | None = None, maximum: int = 20000):
     """Les points d'un fichier corrigé, sur les emprises des autres levés de la zone retenue : on voit pourquoi
-    la zone a été choisie (le fichier tombe dans les emprises habituelles de cette zone)."""
+    la zone a été choisie (le fichier tombe dans les emprises habituelles de cette zone).
+
+    Carte carrée de taille fixe, d'au moins EMPRISE_MINIMALE de côté, légende sous la carte."""
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
     l = decisions[decisions["fichier"] == fichier].iloc[0]
-    fig, ax = plt.subplots(figsize=(7, 5))
+    fig, ax = plt.subplots(figsize=(6, 6.6))
     voisins = decisions[(decisions["zone_projet"] == l["zone_projet"]) & (decisions["fichier"] != fichier)
                         & decisions["x_min"].notna()]
     for _, v in voisins.iterrows():
         ax.add_patch(Rectangle((v["x_min"], v["y_min"]), v["x_max"] - v["x_min"], v["y_max"] - v["y_min"],
-                               fill=False, edgecolor="#2b6cb0", linewidth=.8, alpha=.7))
-    ax.plot([], [], color="#2b6cb0", label=f"autres levés de « {l['zone_projet']} » ({len(voisins)})")
+                               fill=False, edgecolor="#0072B2", linewidth=.9, alpha=.7))
+    ax.plot([], [], color="#0072B2", label=f"autres levés de « {l['zone_projet']} » ({len(voisins)})")
+    emprise = None
     try:
         a = lire_xyz(Path(dossier_brut or DOSSIER_BRUT) / fichier)
         if len(a) > maximum:
             a = a[np.random.default_rng(0).choice(len(a), maximum, replace=False)]
-        ax.scatter(a[:, 0], a[:, 1], s=1, color="#e53e3e", label="points du fichier")
+        ax.scatter(a[:, 0], a[:, 1], s=1, color="#D55E00", label="points du fichier", zorder=3)
+        emprise = (a[:, 0].min(), a[:, 0].max(), a[:, 1].min(), a[:, 1].max())
     except Exception as erreur:
-        ax.set_title(f"Fichier illisible : {erreur}")
-    ax.set_aspect("equal")
+        ax.text(0.5, 0.5, f"Fichier illisible : {erreur}", transform=ax.transAxes, ha="center")
+    if emprise is None and pd.notna(l["x_min"]):
+        emprise = (l["x_min"], l["x_max"], l["y_min"], l["y_max"])
+    if emprise is not None:
+        _cadrer(ax, *emprise, marge=300, minimum=EMPRISE_MINIMALE)
     _axes_km(ax)
     ax.set_xlabel("X Lambert 93 (km)")
     ax.set_ylabel("Y Lambert 93 (km)")
-    ax.legend(loc="best", fontsize=8)
     ax.set_title(Path(fichier).name, fontsize=9)
+    _legende_dessous(ax)
     fig.tight_layout()
     return fig
 
@@ -824,6 +939,55 @@ def resume_exclusions(decisions: pd.DataFrame) -> pd.DataFrame:
     return pd.Series(raisons).value_counts().rename_axis("raison").reset_index(name="fichiers")
 
 
+
+# ================================================================ bilans affichés dans le notebook
+def analyse_html(a: Analyse) -> str:
+    """Bilan de l'analyse : contrôles et fichiers à trancher visibles (il faut agir), le reste enroulé."""
+    h = [f"<h3>Analyse {ctl.VOYANTS[ctl.bilan(a.controles)]}</h3>", ctl.tableau_html(a.controles)]
+    if a.inventaire.empty:
+        return "".join(h)
+    if len(a.a_trancher):
+        lignes = "\n".join(ligne_correction(l) for _, l in a.a_trancher.iterrows())
+        h.append(f"<h4>🔴 {len(a.a_trancher)} fichier(s) à trancher</h4><p>Copier ces lignes à la fin de "
+                 "<code>corrections_giros.csv</code>, compléter la zone (ou la date), écrire le motif, puis relancer "
+                 "l'analyse :</p>" + affichage.tableau(a.a_trancher[["fichier", "zone_brute", "date_debut", "nb_points"]])
+                 + f"<pre>{escape(lignes)}</pre>")
+    h.append("<p style='margin-top:10px'><i>Cliquer sur une ligne pour le détail :</i></p>")
+    h.append(affichage.replie(f"<b>Nouveaux fichiers ({len(a.nouveaux)})</b> : absents du socle actuel",
+                              affichage.tableau(a.nouveaux[["fichier", "zone_projet", "date_debut", "nb_points"]].head(300))
+                              + ("<p><i>… liste complète dans le rapport.</i></p>" if len(a.nouveaux) > 300 else "")))
+    appliquees = a.revue[a.revue["etat"] == "appliquée"]
+    absentes = a.revue[a.revue["etat"] != "appliquée"]
+    h.append(affichage.replie(f"<b>Corrections manuelles appliquées ({len(appliquees)})</b> : avant et après",
+                              affichage.tableau(appliquees[["type", "fichier", "avant", "apres"]])
+                              + ("<p><i>Pour des fichiers absents de Giros (ignorées) :</i></p>"
+                                 + affichage.tableau(absentes[["type", "fichier"]]) if len(absentes) else "")))
+    raisons = resume_exclusions(a.decisions)
+    resume = ", ".join(f"{n} {r}" for r, n in zip(raisons["raison"], raisons["fichiers"])) or "aucune"
+    h.append(affichage.replie(f"<b>Exclusions ({len(a.exclus)})</b> : {escape(resume)}",
+                              affichage.tableau(a.exclus[["fichier", "motif"]])))
+    return "".join(h)
+
+
+def construction_html(res: Construction) -> str:
+    """Bilan de la construction : contrôles visibles ; évolution, couverture et carte enroulées."""
+    a, ev = res.analyse, res.evolution
+    h = [f"<h3>Socle construit {ctl.VOYANTS[ctl.bilan(res.controles)]}</h3>", ctl.tableau_html(res.controles),
+         f"<p><b>{len(a.gardes)} levés</b> gardés sur {len(a.inventaire)} fichiers Giros, "
+         + f"{int(a.gardes['nb_points'].sum()):,}".replace(",", " ") + " points.</p>",
+         "<p style='margin-top:10px'><i>Cliquer sur une ligne pour le détail :</i></p>"]
+    ajoutes, disparus = (ev["evolution"] == "ajouté").sum(), (ev["evolution"] == "disparu").sum()
+    h.append(affichage.replie(f"<b>Évolution depuis la construction précédente</b> : {ajoutes} ajouté(s), "
+                              f"{disparus} disparu(s)", affichage.tableau(ev)))
+    couverture = res.couverture.reset_index() if len(res.couverture) else pd.DataFrame()
+    couverture.columns = [str(c) for c in couverture.columns]
+    h.append(affichage.replie("<b>Couverture</b> : nombre de levés par zone et par année (0 = pas de levé cette année-là)",
+                              affichage.tableau(couverture)))
+    h.append(affichage.replie("<b>Carte des emprises</b> : un rectangle par levé, couleur selon la famille",
+                              _png(figure_emprises(a.decisions))))
+    return "".join(h)
+
+
 _STYLE_SOCLE = "td{overflow-wrap:anywhere;vertical-align:top} table{max-width:100%}"
 
 LECTURE = """<div class="note"><b>Comment lire ce rapport</b><ul>
@@ -833,6 +997,7 @@ LECTURE = """<div class="note"><b>Comment lire ce rapport</b><ul>
 <li><b>Corrections manuelles</b> : les choix faits à la main dans <code>corrections_giros.csv</code>, avec ce qui a
 changé (avant, après) et pourquoi.</li>
 <li><b>Exclusions</b> : chaque fichier écarté et la raison (copie exacte, ancienne version, correction manuelle).</li>
+<li><b>Évolution</b> : les levés ajoutés ou disparus depuis la construction précédente du socle (un levé disparu = fichier supprimé de Giros, ou exclu par une nouvelle correction).</li>
 <li><b>Couverture</b> : nombre de levés par zone et par année. Une case à 0 = pas de levé de cette zone cette année-là.</li>
 <li><b>Carte</b> : un rectangle par levé, couleur selon la famille (généraux, chenal, souilles).</li></ul></div>"""
 
@@ -847,10 +1012,9 @@ def rapport_html(res: Construction) -> str:
                              ("Points", f"{int(a.gardes['nb_points'].sum()):,}".replace(",", " "))],
                             columns=["", "valeur"])
     couverture = res.couverture.reset_index().to_html(index=False, border=0) if len(res.couverture) else "<p><i>Vide.</i></p>"
-    comparaison = ""
-    if res.comparaison is not None:
-        comparaison = ("<h2>Comparaison avec l'ancien socle</h2>"
-                       + res.comparaison.groupby(["famille", "_merge"]).size().unstack(fill_value=0).to_html(border=0))
+    ev = res.evolution
+    evolution = (f"<h2>Évolution depuis la construction précédente</h2>"
+                 + _table(ev, {"evolution": "", "fichier": "Fichier", "zone_projet": "Zone", "date_debut": "Début"}))
     corps = f"""<h1>Socle des levés bathymétriques (Giros)</h1>
 <p>Construit le {datetime.now():%d/%m/%Y %H:%M} dans <code>{escape(str(res.dossier))}</code>, à partir de
 <code>{escape(str(DOSSIER_BRUT))}</code> et de <code>0_socle/corrections_giros.csv</code>.</p>
@@ -866,7 +1030,7 @@ def rapport_html(res: Construction) -> str:
 {_table(a.exclus, {"fichier": "Fichier", "motif": "Motif"})}</details>
 <h2>Couverture : levés par zone et par année</h2>{couverture}
 <h2>Carte des emprises</h2>{_png(figure_emprises(a.decisions))}
-{comparaison}
+{evolution}
 <footer>Garonne numérique, étape 0 (socle). Félix Besançon</footer>"""
     return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Socle</title>
 <style>{_STYLE}{_STYLE_SOCLE}</style></head><body>{corps}</body></html>"""
