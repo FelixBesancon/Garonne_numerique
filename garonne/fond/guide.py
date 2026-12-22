@@ -10,6 +10,8 @@ Fonction publique : page(parametres, selection, grille, frontieres, paires) -> s
 
 from html import escape
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -785,7 +787,8 @@ def _section_representations_reelles(points, centre):
         return ""
     return ('<h2 id="quadrillages">Sur une vraie carte : points bruts et grilles</h2>'
             + il.png_base64(il.figure_quadrillages(points, centre)) +
-            """<p>Les mêmes sondages, autour d'un endroit où le chenal recouvre des généraux, à deux niveaux de zoom
+            """<p>Des sondages d'exemple (fabriqués, mais réalistes : généraux, chenal et souille), autour d'un endroit où le
+            chenal recouvre des généraux, à deux niveaux de zoom
             (en bas, le carré rouge du haut). <b>Points bruts</b> : chaque sondage tel que mesuré, le long des lignes du
             bateau. <b>Grilles</b> : un carré = la moyenne des sondages qu'il contient, sans interpolation. Avec des
             carrés de <b>2,5 m</b>, on voit chaque ligne de sondage et beaucoup de vide entre elles ; à <b>5 m</b> (par
@@ -843,7 +846,8 @@ def page_generale(points: pd.DataFrame | None = None, style: str = "", pied: str
     contenu = "".join([
         f'<p class="sommaire">{sommaire}</p>',
         """<p>Ce guide montre <b>tous les cas</b> proposés par le notebook <code>1_fond_a_date</code>, avec les valeurs
-        par défaut. Chaque export a aussi son propre guide (<code>guide_parametres.html</code>), avec les réglages et les
+        par défaut, et des cartes faites sur des <b>sondages d'exemple</b> (fabriqués). Sous l'aperçu du notebook, les
+        mêmes cartes sont montrées sur les vrais sondages du fond calculé. Chaque export a aussi son propre guide (<code>guide_parametres.html</code>), avec les réglages et les
         chiffres de cet assemblage.</p>""",
         _section_sources(p), _section_selection(p), _section_priorite(), _section_principe(p["resolution_m"]),
         _section_carres(None), _section_representations_reelles(points, centre), _section_methodes({}), masquage,
@@ -863,11 +867,19 @@ def page_generale(points: pd.DataFrame | None = None, style: str = "", pied: str
 <body><h1>Guide des réglages du fond à date (tous les cas)</h1>{contenu}{pied}</body></html>"""
 
 
-def ecrire_guide_general(dossier, points: pd.DataFrame | None = None, style: str = "") -> "Path":
-    """Écrit guide_reglages.html dans `dossier` et renvoie son chemin."""
-    from pathlib import Path
+FICHIER_GUIDE_GENERAL = Path(__file__).resolve().parents[2] / "docs" / "guide_reglages.html"
 
-    chemin = Path(dossier) / "guide_reglages.html"
+
+def ecrire_guide_general(dossier=None, points: pd.DataFrame | None = None, style: str = "") -> "Path":
+    """Écrit guide_reglages.html (par défaut docs/guide_reglages.html, versionné dans le dépôt) et renvoie son chemin.
+
+    Sans `points`, les cartes sont faites sur des sondages fabriqués (illustrations.sondages_exemple) : le guide du
+    dépôt est public, il ne contient aucune donnée du Port."""
+    from garonne.fond import illustrations as il
+
+    chemin = Path(dossier) / "guide_reglages.html" if dossier else FICHIER_GUIDE_GENERAL
+    if points is None:
+        points = il.sondages_exemple()
     chemin.parent.mkdir(parents=True, exist_ok=True)
     pied = "<footer>Garonne numérique, étape 1 (fond à date). Félix Besançon</footer>"
     chemin.write_text(page_generale(points, style=style, pied=pied), encoding="utf-8")
