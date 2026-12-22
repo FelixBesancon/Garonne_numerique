@@ -63,8 +63,8 @@ PREREGLAGES = {
     "standard": Finesse(),
     "fin": Finesse(3.0, 10.0, 20.0, 30.0, 1.15, 12),        # 12 couches verticales (11/12/2026)
 }
-LIBELLES_PREREGLAGES = {"economique": "Économique", "standard": "Standard (modèle Ambès v3.1)",
-                        "fin": "Fin", "expert": "Expert (réglages libres)"}
+LIBELLES_PREREGLAGES = {"economique": "Économique", "standard": "Standard", "fin": "Fin",
+                        "expert": "Expert (réglages libres)"}
 
 
 def prereglage(nom: str) -> Finesse:

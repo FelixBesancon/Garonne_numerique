@@ -104,6 +104,20 @@ def _latlon(x, y):
     return (lat, lon)
 
 
+# La carte reste sur l'estuaire et ses abords (Gironde XL va de l'océan, au large du Verdon, à l'amont de Bordeaux)
+LIMITES = [[44.3, -2.4], [46.2, 0.4]]       # [[sud, ouest], [nord, est]] en degrés
+ZOOM_MIN = 9
+
+
+def _rester_dans_la_region(changement):
+    """ipyleaflet n'a pas de limites de déplacement : si le centre sort de la région, on l'y ramène."""
+    (sud, ouest), (nord, est) = LIMITES
+    lat, lon = changement["new"]
+    ramene = (min(max(lat, sud), nord), min(max(lon, ouest), est))
+    if ramene != (lat, lon):
+        changement["owner"].center = ramene
+
+
 def _carte(hauteur, zoom):
     """Une carte ipyleaflet avec les deux fonds (plan, photos aériennes) et le bouton des couches."""
     import ipywidgets as w
@@ -114,7 +128,8 @@ def _carte(hauteur, zoom):
     fonds = [TileLayer(url=url, attribution=attribution, max_zoom=zmax, name=nom, base=True)
              for nom, (url, attribution, zmax) in reversed(FONDS.items())]
     carte = Map(center=_latlon(419487.0, 6440170.0), zoom=zoom, basemap=fonds[0], scroll_wheel_zoom=True,
-                layout=w.Layout(height=hauteur, width="100%"))
+                min_zoom=ZOOM_MIN, layout=w.Layout(height=hauteur, width="100%"))
+    carte.observe(_rester_dans_la_region, names="center")
     for fond in fonds[1:]:
         carte.add(fond)
     carte.add(LayersControl(position="topright"))

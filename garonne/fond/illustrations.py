@@ -243,3 +243,69 @@ def png_base64(fig, dpi: int = 90) -> str:
     plt.close(fig)
     return (f"<img style='max-width:100%' "
             f"src='data:image/png;base64,{base64.b64encode(tampon.getvalue()).decode()}'>")
+
+
+COTE_LISSAGE_M = 500.0
+COTE_VIGNETTE_M = 120.0
+
+
+def figure_lissage(points: pd.DataFrame, centre: tuple[float, float] | None = None, cote_m: float = COTE_LISSAGE_M,
+                   resolution_m: float = assemblage.RESOLUTION_M):
+    """Le lissage des transitions au bord d'un levé prioritaire : la grille avant, après, et la correction
+    appliquée à chaque carré (le levé prioritaire n'est jamais modifié)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import Normalize, TwoSlopeNorm
+
+    centre = centre or centre_frontiere(points, choisir_centre(points), zoom_m=cote_m)
+    d = extraire(points, centre, cote_m * 1.6)            # un peu plus large : le lissage regarde au-delà du cadre
+    g = meth.produire(d, ["grille_priorite_carre"], resolution_m, lisser=True, bande_m=assemblage.BANDE_M,
+                      ecart_max_m=assemblage.ECART_MAX_M, comblement_m=assemblage.COMBLEMENT_M)[
+        "grille_priorite_carre"].donnees
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5.8), layout="constrained")
+    if g.empty:
+        return fig
+    norme = Normalize(g["z_origine"].quantile(0.02), g["z_origine"].quantile(0.98))
+    for ax, colonne, titre in [(axes[0], "z_origine", "Sans lissage"), (axes[1], "z", "Avec lissage")]:
+        _dessiner_carres(ax, g, resolution_m, g[colonne].to_numpy(), cmap="viridis_r", norm=norme)
+        ax.set_title(titre, fontsize=13, fontweight="bold")
+        _cadre(ax, centre, cote_m)
+    corr = g[g["lisse"]]
+    borne = max(float(corr["dz"].abs().max()) if len(corr) else 0.1, 0.05)
+    _dessiner_carres(axes[2], g[~g["lisse"]], resolution_m, ["#eeeeee"] * int((~g["lisse"]).sum()))
+    if len(corr):
+        _dessiner_carres(axes[2], corr, resolution_m, corr["dz"].to_numpy(), cmap="RdBu_r",
+                         norm=TwoSlopeNorm(0, -borne, borne))
+    axes[2].set_title(f"Correction appliquée\n({len(corr):,} carrés lissés)".replace(",", " "), fontsize=13,
+                      fontweight="bold")
+    _cadre(axes[2], centre, cote_m)
+    fig.colorbar(plt.cm.ScalarMappable(norm=norme, cmap="viridis_r"), ax=axes[:2], shrink=.8, pad=.02,
+                 label="profondeur (m sous le zéro d'étiage)")
+    fig.colorbar(plt.cm.ScalarMappable(norm=TwoSlopeNorm(0, -borne, borne), cmap="RdBu_r"), ax=axes[2], shrink=.8,
+                 pad=.02, label="correction (m) ; gris : carré non modifié")
+    return fig
+
+
+def vignettes_methodes(points: pd.DataFrame, centre: tuple[float, float] | None = None,
+                       cote_m: float = COTE_VIGNETTE_M, resolution_m: float = assemblage.RESOLUTION_M) -> dict[str, str]:
+    """Une petite carte par méthode d'export (couleur par famille), pour le tableau des méthodes du guide :
+    {méthode: <img>}. Placée à cheval sur le bord du chenal."""
+    import matplotlib.pyplot as plt
+
+    centre = centre or centre_frontiere(points, choisir_centre(points), zoom_m=cote_m)
+    donnees = extraire(points, centre, cote_m)
+    sortie = {}
+    for methode in meth.METHODES:
+        fig, ax = plt.subplots(figsize=(2.3, 2.3))
+        d = _grille(donnees, methode, resolution_m) if len(donnees) else donnees
+        couleurs = [COULEURS_FAMILLES.get(f, "#000") for f in d["famille"]] if len(d) else []
+        if methode == "grille_aucune" and len(d):
+            couleurs = [MELANGE if n > 1 else c for c, n in zip(couleurs, d["nb_familles"])]
+        if methode.startswith("grille_"):
+            if len(d):
+                _dessiner_carres(ax, d, resolution_m, couleurs)
+        else:
+            ax.scatter(d["x"], d["y"], c=couleurs, s=3, linewidths=0)
+        _cadre(ax, centre, cote_m)
+        fig.subplots_adjust(0.02, 0.02, 0.98, 0.98)
+        sortie[methode] = png_base64(fig, dpi=80).replace("max-width:100%", "width:170px")
+    return sortie
