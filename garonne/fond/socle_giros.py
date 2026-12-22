@@ -872,6 +872,101 @@ def figure_emprises(decisions: pd.DataFrame, surligner: str | None = None):
     return fig
 
 
+ECART_CONTRASTE_ANS = 2.0      # écart de date à partir duquel deux zones voisines sont signalées
+ORDRE_FAMILLES = {"generaux": 0, "chenal": 1, "souilles": 2}
+
+
+def derniers_leves(decisions: pd.DataFrame) -> pd.DataFrame:
+    """Le levé le plus récent de chaque zone (levés gardés), avec sa date de fin en années décimales."""
+    g = decisions[(decisions["decision"] == "garder") & decisions["x_min"].notna() & decisions["date_fin"].notna()].copy()
+    if g.empty:
+        return g.assign(annee=pd.Series(dtype=float))
+    g["date_fin"] = pd.to_datetime(g["date_fin"])
+    g = g.sort_values("date_fin").groupby(["famille", "zone_projet"], as_index=False).tail(1)
+    g["annee"] = g["date_fin"].dt.year + (g["date_fin"].dt.dayofyear - 1) / 365.25
+    return g.sort_values("famille", key=lambda s: s.map(ORDRE_FAMILLES)).reset_index(drop=True)
+
+
+def contrastes_temporels(derniers: pd.DataFrame, ecart_min: float = ECART_CONTRASTE_ANS) -> pd.DataFrame:
+    """Paires de zones dont les emprises se touchent (rectangles) et dont les derniers levés ont plus de `ecart_min`
+    ans d'écart, avec le rectangle de contact. Chenal et souilles seulement (les généraux, toujours sous le chenal,
+    feraient des contacts partout). Indication visuelle : les emprises sont des rectangles englobants."""
+    colonnes = ["zone_a", "date_a", "zone_b", "date_b", "ecart_ans", "familles", "x0", "x1", "y0", "y1"]
+    lignes = []
+    # les généraux sont toujours sous le chenal (et masqués par lui) : seuls chenal et souilles sont comparés
+    d = derniers[derniers["famille"] != "generaux"].reset_index(drop=True)
+    for i in range(len(d)):
+        a = d.iloc[i]
+        for j in range(i + 1, len(d)):
+            b = d.iloc[j]
+            x0, x1 = max(a["x_min"], b["x_min"]), min(a["x_max"], b["x_max"])
+            y0, y1 = max(a["y_min"], b["y_min"]), min(a["y_max"], b["y_max"])
+            ecart = abs(a["annee"] - b["annee"])
+            if x0 <= x1 and y0 <= y1 and ecart > ecart_min:
+                ancien, recent = (a, b) if a["annee"] < b["annee"] else (b, a)
+                lignes.append((ancien["zone_projet"], ancien["date_fin"], recent["zone_projet"], recent["date_fin"],
+                               round(ecart, 1), f"{ancien['famille']} / {recent['famille']}", x0, x1, y0, y1))
+    return pd.DataFrame(lignes, columns=colonnes).sort_values("ecart_ans", ascending=False, ignore_index=True)
+
+
+def figure_age(decisions: pd.DataFrame, ecart_min: float = ECART_CONTRASTE_ANS):
+    """Carte de l'âge des levés : le plus récent de chaque zone, en rectangle plein coloré du plus ancien au plus
+    récent ; en rouge, les contacts entre zones voisines dont les dates s'écartent de plus de `ecart_min` ans.
+    Renvoie (figure, tableau des contrastes)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import Normalize
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Rectangle
+
+    derniers = derniers_leves(decisions)
+    contrastes = contrastes_temporels(derniers, ecart_min)
+    fig, ax = plt.subplots(figsize=(7.5, 9))
+    if derniers.empty:
+        ax.text(0.5, 0.5, "Aucun levé daté", transform=ax.transAxes, ha="center")
+        return fig, contrastes
+    palette = plt.get_cmap("viridis")
+    norme = Normalize(np.floor(derniers["annee"].min()), np.ceil(derniers["annee"].max()))
+    for k, l in derniers.iterrows():
+        ax.add_patch(Rectangle((l["x_min"], l["y_min"]), l["x_max"] - l["x_min"], l["y_max"] - l["y_min"],
+                               facecolor=palette(norme(l["annee"])), edgecolor="white", linewidth=.4,
+                               alpha=.55 if l["famille"] == "generaux" else .9, zorder=1 + ORDRE_FAMILLES.get(l["famille"], 1)))
+    if len(contrastes):
+        # un cercle rouge au contact, d'autant plus gros que l'écart est grand (les contacts sont souvent très fins)
+        tailles = 40 + 160 * (contrastes["ecart_ans"] - ecart_min) / max(contrastes["ecart_ans"].max() - ecart_min, 1)
+        ax.scatter((contrastes["x0"] + contrastes["x1"]) / 2, (contrastes["y0"] + contrastes["y1"]) / 2, s=tailles,
+                   facecolors="none", edgecolors="#d62728", linewidths=2, zorder=6)
+    barre = fig.colorbar(plt.cm.ScalarMappable(norm=norme, cmap=palette), ax=ax, shrink=.6, pad=.02)
+    barre.set_label("date du levé le plus récent de la zone")
+    barre.ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}"))
+    _cadrer(ax, derniers["x_min"].min(), derniers["x_max"].max(), derniers["y_min"].min(), derniers["y_max"].max(),
+            marge=2000)
+    _axes_km(ax)
+    ax.set_xlabel("X Lambert 93 (km)")
+    ax.set_ylabel("Y Lambert 93 (km)")
+    ax.set_title("Âge des levés : le plus récent de chaque zone")
+    ax.legend(handles=[Line2D([], [], color="#d62728", marker="o", markerfacecolor="none", linestyle="none",
+                              markersize=9, markeredgewidth=2,
+                              label=f"contact entre zones à plus de {ecart_min:g} ans d'écart ({len(contrastes)}) ; plus le cercle est gros, plus l'écart est grand")],
+              loc="upper center", bbox_to_anchor=(0.5, -0.08), fontsize=8, frameon=False)
+    fig.tight_layout()
+    return fig, contrastes
+
+
+def contrastes_html(contrastes: pd.DataFrame, maximum: int = 15) -> str:
+    vue = contrastes.head(maximum)[["zone_a", "date_a", "zone_b", "date_b", "ecart_ans", "familles"]].rename(columns={
+        "zone_a": "zone la plus ancienne", "date_a": "levé du", "zone_b": "zone voisine plus récente",
+        "date_b": "levé du ", "ecart_ans": "écart (ans)", "familles": "familles"})
+    return affichage.tableau(vue) + (f"<p><i>… {len(contrastes) - maximum} autres paires.</i></p>"
+                                     if len(contrastes) > maximum else "")
+
+
+AIDE_AGE = ("Indication purement visuelle : chaque zone est représentée par son levé le plus récent, en rectangle "
+            "englobant (une zone levée en biais paraît plus large qu'elle n'est). Un cercle rouge = deux zones voisines "
+            "levées à plusieurs années d'écart : le fond peut y faire une marche (dragage, envasement). Seuls le chenal et "
+            "les souilles sont comparés : les généraux, toujours dessous, toucheraient tout. Le vrai contrôle "
+            "des écarts de fond aux frontières se fait à l'étape 1, pour une date donnée.")
+
+
 def figure_correction(decisions: pd.DataFrame, fichier: str, dossier_brut: Path | None = None, maximum: int = 20000):
     """Les points d'un fichier corrigé, sur les emprises des autres levés de la zone retenue : on voit pourquoi
     la zone a été choisie (le fichier tombe dans les emprises habituelles de cette zone).
@@ -985,6 +1080,10 @@ def construction_html(res: Construction) -> str:
                               affichage.tableau(couverture)))
     h.append(affichage.replie("<b>Carte des emprises</b> : un rectangle par levé, couleur selon la famille",
                               _png(figure_emprises(a.decisions))))
+    fig, contrastes = figure_age(a.decisions)
+    h.append(affichage.replie(f"<b>Âge des levés</b> : {len(contrastes)} contact(s) entre zones voisines à plus de "
+                              f"{ECART_CONTRASTE_ANS:g} ans d'écart",
+                              f"<p><i>{escape(AIDE_AGE)}</i></p>" + _png(fig) + contrastes_html(contrastes)))
     return "".join(h)
 
 
@@ -999,7 +1098,8 @@ changé (avant, après) et pourquoi.</li>
 <li><b>Exclusions</b> : chaque fichier écarté et la raison (copie exacte, ancienne version, correction manuelle).</li>
 <li><b>Évolution</b> : les levés ajoutés ou disparus depuis la construction précédente du socle (un levé disparu = fichier supprimé de Giros, ou exclu par une nouvelle correction).</li>
 <li><b>Couverture</b> : nombre de levés par zone et par année. Une case à 0 = pas de levé de cette zone cette année-là.</li>
-<li><b>Carte</b> : un rectangle par levé, couleur selon la famille (généraux, chenal, souilles).</li></ul></div>"""
+<li><b>Carte des emprises</b> : un rectangle par levé, couleur selon la famille (généraux, chenal, souilles).</li>
+<li><b>Âge des levés</b> : le levé le plus récent de chaque zone, du plus ancien (violet) au plus récent (jaune) ; cercles rouges : les zones voisines levées à plusieurs années d'écart.</li></ul></div>"""
 
 
 def rapport_html(res: Construction) -> str:
@@ -1015,6 +1115,7 @@ def rapport_html(res: Construction) -> str:
     ev = res.evolution
     evolution = (f"<h2>Évolution depuis la construction précédente</h2>"
                  + _table(ev, {"evolution": "", "fichier": "Fichier", "zone_projet": "Zone", "date_debut": "Début"}))
+    figure_age_rapport = figure_age(a.decisions)
     corps = f"""<h1>Socle des levés bathymétriques (Giros)</h1>
 <p>Construit le {datetime.now():%d/%m/%Y %H:%M} dans <code>{escape(str(res.dossier))}</code>, à partir de
 <code>{escape(str(DOSSIER_BRUT))}</code> et de <code>0_socle/corrections_giros.csv</code>.</p>
@@ -1030,6 +1131,8 @@ def rapport_html(res: Construction) -> str:
 {_table(a.exclus, {"fichier": "Fichier", "motif": "Motif"})}</details>
 <h2>Couverture : levés par zone et par année</h2>{couverture}
 <h2>Carte des emprises</h2>{_png(figure_emprises(a.decisions))}
+<h2>Âge des levés</h2><p class="note">{escape(AIDE_AGE)}</p>{_png(figure_age_rapport[0])}
+<h3>Contacts entre zones à plus de {ECART_CONTRASTE_ANS:g} ans d'écart ({len(figure_age_rapport[1])})</h3>{contrastes_html(figure_age_rapport[1], 30)}
 {evolution}
 <footer>Garonne numérique, étape 0 (socle). Félix Besançon</footer>"""
     return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Socle</title>

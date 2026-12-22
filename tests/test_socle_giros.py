@@ -178,3 +178,24 @@ def test_corrections_du_depot_bien_formees():
     assert (c["motif"].str.len() > 0).all()
     for _, l in c[(c["zone_projet"] != "") & (c["famille"] != "generaux")].iterrows():
         assert sg.zones.identifier_zone(l["zone_projet"])[1] is not None, l["zone_projet"]
+
+
+def test_contrastes_temporels():
+    d = pd.DataFrame([
+        dict(fichier="g", decision="garder", famille="generaux", zone_projet="GXF01", x_min=0, x_max=5000, y_min=0,
+             y_max=5000, date_fin=pd.Timestamp(2015, 12, 31)),
+        dict(fichier="a1", decision="garder", famille="chenal", zone_projet="a", x_min=0, x_max=1000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2020, 1, 1)),
+        dict(fichier="a2", decision="garder", famille="chenal", zone_projet="a", x_min=0, x_max=1000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2021, 1, 1)),                      # le plus récent de « a »
+        dict(fichier="b", decision="garder", famille="chenal", zone_projet="b", x_min=900, x_max=2000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2026, 1, 1)),                      # touche « a », 5 ans plus tard
+        dict(fichier="c", decision="garder", famille="chenal", zone_projet="c", x_min=1900, x_max=3000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2025, 6, 1)),                      # touche « b », écart < 2 ans
+    ])
+    derniers = sg.derniers_leves(d)
+    assert set(derniers["fichier"]) == {"g", "a2", "b", "c"}
+    c = sg.contrastes_temporels(derniers)
+    assert c[["zone_a", "zone_b"]].values.tolist() == [["a", "b"]]            # généraux jamais comparés
+    fig, contrastes = sg.figure_age(d)
+    assert len(contrastes) == 1
