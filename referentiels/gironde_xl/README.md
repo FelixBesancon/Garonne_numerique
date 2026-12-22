@@ -10,17 +10,25 @@ dans le dépôt d'origine, pour qu'il n'y ait rien à déposer à la main.
 
 ## D'où ils viennent
 
-Dépôt GitLab du modèle Gironde XL 3D (public, téléchargeable sans compte) : groupe `jumeauxnumeriques-group`,
-projet `gpmb/modeles/gironde-xl3d`.
-Lien : LIEN_GITLAB_A_COMPLETER
+Dépôt GitLab du modèle Gironde XL 3D, public (téléchargeable sans compte) :
+https://gitlab.com/jumeauxnumeriques-group/gpmb/modeles/gironde-xl3d
 
-Téléchargés le 22/12/2026, depuis la branche principale du dépôt, sans modification.
+Téléchargés le 22/12/2026, sans modification, depuis la branche `main` au commit `26acd65c`
+(https://gitlab.com/jumeauxnumeriques-group/gpmb/modeles/gironde-xl3d/-/tree/26acd65c992d8ca016dfaed88dfe277901648765/).
+Ces deux fichiers datent de la création du dépôt (« chore: Init ») ; seuls les fichiers de forçage y changent chaque
+jour.
+
+<a href="../../docs/images/gitlab_gironde_xl.png"><img src="../../docs/images/gitlab_gironde_xl.png" width="600" alt="Le dépôt Gironde XL 3D sur GitLab"></a>
 
 ## Les mettre à jour
 
 Si le modèle Gironde XL change (nouveau maillage, nouvelles frontières) :
 
-1. télécharger les deux fichiers depuis le dépôt GitLab ci-dessus (ou son archive `.zip`) ;
+1. télécharger les deux fichiers depuis le dépôt GitLab ci-dessus : cliquer sur le fichier, puis sur le bouton de
+   téléchargement ; ou tout le dépôt avec **Code**, puis **Download source code : zip** ;
+
+   <a href="../../docs/images/gitlab_telecharger_zip.png"><img src="../../docs/images/gitlab_telecharger_zip.png" width="450" alt="GitLab : Code, puis zip"></a>
+
 2. les remplacer ici, **sous le même nom** (sans suffixe `_1` ajouté par le navigateur) ;
 3. noter la date ci-dessus, puis faire une Pull Request.
 
