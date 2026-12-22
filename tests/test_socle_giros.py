@@ -52,6 +52,15 @@ def test_ranger_zip_simple_et_relance(dossiers):
     assert b.ajoutes == [] and len(b.identiques) == 1 and not b.conflits
 
 
+def test_bilan_rangement_lisible(dossiers):
+    depot, brut = dossiers
+    _zip(depot / "2022.zip", {"2022/octobre/a.xyz": _xyz(), "2022/octobre/b.xyz": _xyz(graine=1)})
+    b = sg.ranger(depot, brut)
+    assert sg.rangement_par_dossier(b).to_dict("records") == [{"dossier de Giros": "2022", "ajoutés": 2, "identiques": 0}]
+    html = sg.bilan_rangement_html(b)
+    assert "① Déposé" in html and "② Rangé" in html and "③ À regarder" in html and "2022.zip" in html
+
+
 def test_ranger_conflit_jamais_ecrase(dossiers):
     depot, brut = dossiers
     _zip(depot / "a.zip", {"2023/x.xyz": _xyz(graine=1)})
@@ -129,12 +138,25 @@ def test_analyser_et_construire(tmp_path, monkeypatch):
     assert set(a.gardes["zone_projet"]) == {"pauillac", "bacalan"} and a.a_trancher.empty
     assert list(a.revue["etat"]) == ["appliquée", "appliquée", "fichier absent de Giros (ignorée)"]
     monkeypatch.setattr(sg, "DOSSIER_BRUT", brut)
-    res = sg.construire(a, brut, socle_dir, socle_ancien=tmp_path / "pas_d_ancien")
+    res = sg.construire(a, brut, socle_dir)
     assert len(res.catalogue) == 2
     assert (socle_dir / "rapport.html").exists() and (socle_dir / "manifeste.json").exists()
     assert sg.ctl.bilan(res.controles) != sg.BLOQUANT
+    assert any(c.nom.startswith("Évolution") and "première" in c.detail for c in res.controles)
+    assert "Socle construit" in sg.construction_html(res)
     # relancée après construction : plus aucun fichier nouveau
     assert sg.analyser(brut, corrections, socle_precedent=socle_dir).nouveaux.empty
+    # un levé exclu par une nouvelle correction : il « disparaît » (🟠), un nouveau fichier est « ajouté »
+    with open(corrections, "a", encoding="utf-8") as f:
+        f.write("2023/04 avril/HYD103_2023_04_06_Bacalan_2000.xyz;exclure;;;;;;test\n")
+    nouveau = brut / "2023/05 mai/HYD105_2023_05_02_Pauillac.xyz"
+    nouveau.parent.mkdir()
+    nouveau.write_bytes(_xyz(graine=9))
+    res = sg.construire(sg.analyser(brut, corrections, socle_precedent=socle_dir), brut, socle_dir)
+    ev = res.evolution.set_index("fichier")["evolution"]
+    assert ev.to_dict() == {"2023/05 mai/HYD105_2023_05_02_Pauillac.xyz": "ajouté",
+                            "2023/04 avril/HYD103_2023_04_06_Bacalan_2000.xyz": "disparu"}
+    assert next(c for c in res.controles if c.nom.startswith("Évolution")).statut == sg.ATTENTION
 
 
 def test_fichier_a_trancher_bloque(tmp_path):
@@ -156,3 +178,24 @@ def test_corrections_du_depot_bien_formees():
     assert (c["motif"].str.len() > 0).all()
     for _, l in c[(c["zone_projet"] != "") & (c["famille"] != "generaux")].iterrows():
         assert sg.zones.identifier_zone(l["zone_projet"])[1] is not None, l["zone_projet"]
+
+
+def test_contrastes_temporels():
+    d = pd.DataFrame([
+        dict(fichier="g", decision="garder", famille="generaux", zone_projet="GXF01", x_min=0, x_max=5000, y_min=0,
+             y_max=5000, date_fin=pd.Timestamp(2015, 12, 31)),
+        dict(fichier="a1", decision="garder", famille="chenal", zone_projet="a", x_min=0, x_max=1000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2020, 1, 1)),
+        dict(fichier="a2", decision="garder", famille="chenal", zone_projet="a", x_min=0, x_max=1000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2021, 1, 1)),                      # le plus récent de « a »
+        dict(fichier="b", decision="garder", famille="chenal", zone_projet="b", x_min=900, x_max=2000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2026, 1, 1)),                      # touche « a », 5 ans plus tard
+        dict(fichier="c", decision="garder", famille="chenal", zone_projet="c", x_min=1900, x_max=3000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2025, 6, 1)),                      # touche « b », écart < 2 ans
+    ])
+    derniers = sg.derniers_leves(d)
+    assert set(derniers["fichier"]) == {"g", "a2", "b", "c"}
+    c = sg.contrastes_temporels(derniers)
+    assert c[["zone_a", "zone_b"]].values.tolist() == [["a", "b"]]            # généraux jamais comparés
+    fig, contrastes = sg.figure_age(d)
+    assert len(contrastes) == 1

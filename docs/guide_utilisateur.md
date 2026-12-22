@@ -41,7 +41,6 @@ Puis l'ouvrir et l'adapter. En général, rien à changer :
 |---|---|---|
 | `GARONNE_DONNEES` | le dossier des données du projet (`entrees/` et `exports/`) | `~/data/garonne_numerique` |
 | `GARONNE_CLE_VIGIE` | clé d'accès au bucket Vigie | `~/.secrets/vigie-jupyter-storage.json` |
-| `GARONNE_SOCLE_ANCIEN` | ancien socle, pour comparaison | `~/data/parquet-bathy` |
 | `GARONNE_GIROS_BRUT`, `GARONNE_SOCLE`, `GARONNE_GEOMETRIE_PARENT` | facultatifs : mettre ces dossiers ailleurs que dans `GARONNE_DONNEES` | dans `entrees/` et `exports/` |
 | `GARONNE_JETON_GITLAB` | jeton GitLab (étape 4) | vide |
 | `GARONNE_TELEMAC` | installation de TELEMAC | `/usr/local/gpmb/telemac_mascaret` |

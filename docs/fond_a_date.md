@@ -143,7 +143,7 @@ garonne-numerique/
 │   ├── guide.py                 ← la page « Comprendre les paramètres » (schémas, valeurs du fond)
 │   └── sources/                 ← d'où viennent les levés
 │       ├── vigie.py             ← consolidé Vigie (bucket GCS)
-│       ├── socle.py             ← lecture d'un socle Parquet (socle Giros ou ancien socle)
+│       ├── socle.py             ← lecture d'un socle Parquet (socle Giros)
 │       └── giros.py             ← lecture des .xyz bruts de Giros (pour 0_socle)
 ├── 0_socle/                     ← préparer les données, en amont du parcours (rarement)
 │   ├── 0_socle.ipynb            ← range les téléchargements Giros et fabrique le socle (une fois à l'installation)
@@ -158,10 +158,10 @@ garonne-numerique/
 
 ```
 ~/data/
-├── parquet-bathy/                         ← l'ancien socle (LECTURE SEULE, à supprimer après validation)
 └── garonne_numerique/
-    ├── entrees/giros/                     ← les fichiers de Giros tels que téléchargés (jamais modifiés)
-    ├── exports/0_socle/                   ← le socle, produit par 0_socle/0_socle.ipynb (écrasé à chaque exécution)
+    ├── entrees/giros_telechargements/     ← les .zip téléchargés de Giros, à ranger (étape 0)
+    ├── entrees/giros/                     ← les fichiers de Giros, rangés par l'étape 0 (jamais modifiés)
+    ├── exports/0_socle/                   ← le socle, produit par 0_socle/0_socle.ipynb (reconstruit à chaque exécution ; obligatoire avant l'étape 1)
     │   └── emprises_leves.parquet         ← rectangle de chaque levé (calculé une fois, effacé avec le socle)
     └── exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
         ├── rapport.html                   ← tableau de bord, à ouvrir en premier (ex-index.html)
@@ -179,7 +179,7 @@ garonne-numerique/
 
 Le code et les données sont séparés volontairement : une copie ou une archive du dépôt
 n'embarque ni résultats ni clé. Les chemins viennent du fichier `.env` (variables `GARONNE_DONNEES`,
-`GARONNE_SOCLE`, `GARONNE_SOCLE_ANCIEN`, `GARONNE_GIROS_BRUT`, `GARONNE_CLE_VIGIE`, voir `.env.exemple`).
+`GARONNE_SOCLE`, `GARONNE_GIROS_BRUT`, `GARONNE_CLE_VIGIE`, voir `.env.exemple`).
 
 L'identifiant `<id>` dépend des réglages et des levés retenus : le même fond recalculé remplace son
 export, un autre réglage (ou un socle reconstruit avec de nouveaux levés) crée un export à côté.
@@ -190,7 +190,9 @@ export, un autre réglage (ou un socle reconstruit avec de nouveaux levés) cré
 |---|---|---|
 | Vigie (`vigie-bathymetrie-prd-bucket`, `consolide/points.parquet`) | Chenal et souilles, au fil de l'eau (GPS WGS84, reprojeté en Lambert 93) | Source cible |
 | Socle Giros (`~/data/garonne_numerique/exports/0_socle`) | Les fichiers `.xyz` de la plateforme Giros (1 029 fichiers, 2022-2026 : chenal, souilles P501 et P800, généraux), nettoyés par `0_socle/0_socle.ipynb` | **Source par défaut** |
-| Ancien socle (`~/data/parquet-bathy`, lecture seule) | Généraux (GXF) et historique 2005-2026 de l'ancien projet | Pour comparaison, à supprimer après validation |
+
+Le **socle Giros de bathymétrie** est construit depuis Giros à l'initialisation du projet (étape 0) : c'est obligatoire,
+le notebook 1 s'arrête s'il manque. Il remplace la base Parquet du projet précédent, qui n'est plus lue ni versionnée.
 
 Les noms de zones diffèrent d'une source à l'autre (`St-Estèphe`, `saint_estephe`,
 `Bassin_a_Flot_N1`/`BAF1`…) : `zones.py` les unifie grâce à `referentiels/zones.json`
@@ -403,9 +405,8 @@ laissait parfois bien trop dézoomé pour voir quoi que ce soit.
 
 ### 1. Données et référentiel (court terme, peu de code)
 - [x] **Socle depuis Giros** : `0_socle/0_socle.ipynb` (rangement des téléchargements, inventaire, corrections, écriture dans `~/data/garonne_numerique/exports/0_socle`).
-- [x] **Choix des sources** dans `1_fond_a_date` : socle Giros (par défaut), socle Giros + Vigie, Vigie seul (plus tard),
-      ancien socle (comparaison). Le choix est enregistré dans `parametres.json` et affiché dans les rapports.
-- [ ] Supprimer l'ancien socle `~/data/parquet-bathy` et l'ancien projet une fois le socle Giros validé.
+- [x] **Choix des sources** dans `1_fond_a_date` : socle Giros (par défaut), socle Giros + Vigie, Vigie seul (plus tard). Le choix est enregistré dans `parametres.json` et affiché dans les rapports.
+- [x] Le socle Giros remplace la base du projet précédent : elle n'est plus lue par le code (dossier à supprimer à la main).
 - [ ] **Levés partiels** (étiquette `partiel` dans le socle : Caillou AVD 2024, Chambrette 10/2025, GXF10 2016-2019) :
       compléter la partie manquante avec le levé précédent de la même zone.
 - [ ] **Levés « non validé »** : décider de les écarter dès le catalogue (3 lignes dans

@@ -4,7 +4,6 @@ socle.py – Lecture d'un socle (base Parquet de levés), en LECTURE SEULE.
 Le socle apporte ce que Vigie n'a pas encore : les généraux (GXF) et l'historique.
 Deux socles existent (voir config.py) :
 - config.DOSSIER_SOCLE        : le socle construit depuis Giros (0_socle/0_socle.ipynb)
-- config.DOSSIER_SOCLE_ANCIEN : l'ancien socle, gardé pour comparaison
 Les deux ont la même organisation, lue par les mêmes fonctions.
 
 Organisation attendue des fichiers :
@@ -77,7 +76,7 @@ def lister_leves(dossier: Path | None = None, origine: str = "socle") -> pd.Data
     """Le catalogue d'un socle : une ligne par levé, sans charger les points.
 
     dossier : le socle à lire (par défaut config.DOSSIER_SOCLE)
-    origine : le nom de la source, reporté dans la colonne « origine » (« socle », « ancien_socle »)
+    origine : le nom de la source, reporté dans la colonne « origine » (« socle »)
     Signale les fichiers dont la zone ou la date n'a pas pu être déterminée.
     """
     dossier = Path(dossier or config.DOSSIER_SOCLE)
