@@ -196,6 +196,19 @@ def test_contrastes_temporels():
     derniers = sg.derniers_leves(d)
     assert set(derniers["fichier"]) == {"g", "a2", "b", "c"}
     c = sg.contrastes_temporels(derniers)
-    assert c[["zone_a", "zone_b"]].values.tolist() == [["a", "b"]]            # généraux jamais comparés
+    assert c[["zone_a", "zone_b"]].values.tolist() == [["a", "b"]]            # généraux jamais comparés au chenal
     fig, contrastes = sg.figure_age(d)
     assert len(contrastes) == 1
+
+
+def test_contrastes_entre_generaux():
+    d = pd.DataFrame([
+        dict(fichier="g1", decision="garder", famille="generaux", zone_projet="GXF01", x_min=0, x_max=5000, y_min=0,
+             y_max=5000, date_fin=pd.Timestamp(2016, 12, 31)),
+        dict(fichier="g2", decision="garder", famille="generaux", zone_projet="GXF02", x_min=4000, x_max=9000, y_min=0,
+             y_max=5000, date_fin=pd.Timestamp(2024, 12, 31)),
+        dict(fichier="c", decision="garder", famille="chenal", zone_projet="c", x_min=3000, x_max=6000, y_min=0,
+             y_max=1000, date_fin=pd.Timestamp(2026, 1, 1)),
+    ])
+    c = sg.contrastes_temporels(sg.derniers_leves(d))
+    assert c[["zone_a", "zone_b"]].values.tolist() == [["GXF01", "GXF02"]]
