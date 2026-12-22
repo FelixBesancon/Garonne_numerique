@@ -179,24 +179,30 @@ limites, il faut lui donner à chaque instant le niveau et les courants, et c'es
 Gironde XL **de la même période** qui les fournit. Les marégraphes du SHOM servent ensuite à la corriger,
 mais ne peuvent pas la remplacer (ils ne donnent pas les courants). Explications : `docs/forcages.md`.
 
-Une simulation = **deux fichiers**, déposés tels quels, sans les renommer :
+**Quelle date ?** Gironde XL tourne **chaque jour** sur Lisos. Le calcul « forcage - AAAA-MM-JJ » couvre 3 jours à
+partir du jour J à 0 h (UTC), mais ses 5 premières heures ne sont pas fiables. Pour étudier le 09/09 à partir de 6 h,
+celui du 09/09 suffit ; pour le 09/09 avant 6 h, prendre celui du 08/09.
 
-- `…gir2d…_AAAAMMJJ_3j.slf` (environ 150 Mo) ;
-- `…gir3d…_AAAAMMJJ_3j.slf` (un extrait autour de la zone suffit).
+1. **Ouvrir l'étude Gironde XL 3D sur Lisos** :
+   [lisos-fleuve.jumeaux-numeriques.fr, étude Gironde XL 3D](https://lisos-fleuve.jumeaux-numeriques.fr/studies/fd3ef491-2797-40ef-aefa-eb716f6118b1)
+   (compte Lisos nécessaire). L'onglet **History** liste un calcul par jour ; **More…** en bas affiche les plus anciens.
 
-Chaque simulation couvre 3 jours à partir du jour J à 0 h (UTC), mais ses 5 premières heures ne sont pas
-fiables. Pour étudier le 09/09 à partir de 6 h, une simulation du 09/09 suffit ; pour le 09/09 à 2 h, il
-faut celle du 08/09.
+   <a href="docs/images/lisos_historique.png"><img src="docs/images/lisos_historique.png" width="600" alt="Lisos : l'historique des calculs de Gironde XL"></a>
 
-Dans le terminal, après avoir déposé les fichiers dans votre dossier personnel (bouton *Upload*) :
+2. **Cliquer sur le calcul du jour voulu** (« forcage - AAAA-MM-JJ », statut *passed*), puis sur l'onglet **Results**.
+   Sous **Downloads**, télécharger les **deux** fichiers : `RESULT-gir2d…_AAAAMMJJ_3j.slf` (environ 150 Mo) et
+   `RESULT-gir3d…_AAAAMMJJ_3j.slf`. Ils arrivent dans le dossier *Téléchargements* de l'ordinateur.
 
-```bash
-mkdir -p ~/data/garonne_numerique/entrees/gironde_xl/simulations
-mv ~/*gir2d*.slf ~/*gir3d*.slf ~/data/garonne_numerique/entrees/gironde_xl/simulations/
-ls ~/data/garonne_numerique/entrees/gironde_xl/simulations
-```
+   <a href="docs/images/lisos_resultats.png"><img src="docs/images/lisos_resultats.png" width="600" alt="Lisos : les deux fichiers à télécharger"></a>
 
-Le notebook `3_forcages` liste les simulations déposées et la période que chacune couvre.
+3. **Les déposer** dans JupyterLab, tels quels (sans les renommer), dans
+   `data/garonne_numerique/entrees/gironde_xl/simulations/` : ouvrir ce dossier dans le navigateur de fichiers, puis y
+   glisser les deux fichiers depuis *Téléchargements* (ou bouton *Upload*, flèche vers le haut). Compter quelques
+   minutes pour le 2D.
+
+   <a href="docs/images/simulations_glisser.png"><img src="docs/images/simulations_glisser.png" width="350" alt="Les deux fichiers glissés dans simulations"></a>
+
+Le notebook `3_forcages` liste les simulations déposées, avec la période que chacune couvre, et dit s'il en manque une.
 
 ## 8. Le parcours : quels notebooks, dans quel ordre
 

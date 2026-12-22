@@ -2,7 +2,7 @@
 carte.py : carte interactive de la zone à mailler (notebook 2_maillage), avec ipyleaflet.
 
 La carte montre le contour en eau de Gironde XL, la zone d'intérêt et les deux sections ouvertes (là où
-le domaine sera coupé), puis, après « Afficher le domaine », le domaine et ses frontières ouvertes.
+le domaine sera coupé), puis, après « Valider la zone », le domaine et ses frontières ouvertes.
 
 Deux façons de définir une zone (14/12/2026) :
 - **faire glisser les repères** 🔴 Amont et 🔵 Aval aux deux bouts du tronçon étudié ;
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 from pyproj import Transformer
-from shapely.geometry import LineString, Polygon, box, mapping
+from shapely.geometry import LineString, Polygon, box, mapping, Point
 from shapely.ops import transform
 
 VERS_WGS84 = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
@@ -55,6 +55,36 @@ def zone_entre(amont_xy, aval_xy) -> dict:
     c = (a + b) / 2
     return dict(centre_x=round(float(c[0]), 2), centre_y=round(float(c[1]), 2),
                 cap_aval_deg=round(cap_depuis(a, b), 1), s_min=round(-longueur / 2), s_max=round(longueur / 2))
+
+
+LONGUEUR_PUNAISE_M = 1500.0      # longueur de zone proposée autour de la punaise
+
+
+def axe_du_fleuve(eau, x: float, y: float, rayon_m: float = 1000.0) -> np.ndarray:
+    """La direction du fleuve autour d'un point : l'axe principal (le plus long) de l'eau dans un carré de
+    2 × rayon_m centré sur le point (vecteur unitaire, Lambert-93)."""
+    import shapely
+    piece = eau.intersection(box(x - rayon_m, y - rayon_m, x + rayon_m, y + rayon_m))
+    if piece.is_empty:
+        raise ValueError("Pas d'eau autour de la punaise : la poser sur le fleuve.")
+    gx, gy = np.meshgrid(np.linspace(x - rayon_m, x + rayon_m, 80), np.linspace(y - rayon_m, y + rayon_m, 80))
+    dedans = shapely.contains_xy(piece, gx.ravel(), gy.ravel())
+    pts = np.c_[gx.ravel()[dedans], gy.ravel()[dedans]]
+    if len(pts) < 3:
+        return np.array([1.0, 0.0])
+    valeurs, vecteurs = np.linalg.eigh(np.cov((pts - pts.mean(axis=0)).T))
+    u = vecteurs[:, int(np.argmax(valeurs))]
+    return u / np.hypot(*u)
+
+
+def reperes_autour(eau, x: float, y: float, longueur_m: float = LONGUEUR_PUNAISE_M,
+                   distance_mer=None) -> tuple[tuple, tuple]:
+    """Les repères (amont, aval) de part et d'autre d'un point posé sur le fleuve, le long du fleuve."""
+    if not eau.contains(Point(x, y)):
+        raise ValueError("La punaise n'est pas dans l'eau : la poser sur le fleuve.")
+    u = axe_du_fleuve(eau, x, y, max(longueur_m / 2, 500.0))
+    demi = max(longueur_m, LONGUEUR_MIN_M) / 2
+    return ordonner((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi), distance_mer)
 
 
 def reperes_du_rectangle(eau, rectangle, distance_mer=None) -> tuple[tuple, tuple]:
@@ -160,12 +190,21 @@ class CarteZone:
         dessin.on_draw(self._rectangle)
         self.dessin = dessin
         self.carte.add(dessin)
-        self.ramener = w.Button(description="Ramener les repères ici", icon="crosshairs",
-                                tooltip="Place les repères Amont et Aval au centre de la vue")
-        self.ramener.on_click(self._ramener)
-        self.message = w.HTML()
+        # La punaise : un clic sur le fleuve la pose (ou la déplace), un clic sur elle la retire
+        self.punaise = Marker(location=(0, 0), draggable=True, title="Punaise : cliquer dessus pour la retirer",
+                              name="Punaise", icon=AwesomeIcon(name="thumb-tack", marker_color="green",
+                                                               icon_color="white"))
+        self.punaise.on_click(lambda **_: self._retirer_punaise())
+        self._punaise_visible = False
+        self.carte.on_interaction(self._clic)
+        self.autour = w.Button(description="Placer les repères autour de la punaise", icon="map-pin",
+                               disabled=True, layout=w.Layout(width="320px"),
+                               tooltip="Repères Amont et Aval de part et d'autre de la punaise, le long du fleuve")
+        self.autour.on_click(self._autour)
+        self.message = w.HTML("<i>Cliquer sur le fleuve pour poser une punaise.</i>")
         self._calques = []
-        self.widget = w.VBox([self.ramener, self.message, self.carte])
+        self.widget = w.VBox([w.HBox([self.autour, self.message], layout=w.Layout(align_items="center")),
+                              self.carte])
 
     # ---------------------------------------------------------------- repères et rectangle
     def _xy(self, marker):
@@ -222,13 +261,43 @@ class CarteZone:
         self._placer_reperes(amont, aval)
         self._signaler()
 
-    def _ramener(self, _=None):
-        lat, lon = self.carte.center
+    # ---------------------------------------------------------------- punaise
+    def _clic(self, **evenement):
+        if evenement.get("type") != "click":
+            return
+        lat, lon = evenement["coordinates"]
+        x, y = VERS_L93.transform(lon, lat)
+        if not self.eau.contains(Point(x, y)):
+            self.message.value = "<i>Hors de l'eau : cliquer sur le fleuve pour poser la punaise.</i>"
+            return
+        self.punaise.location = (lat, lon)
+        if not self._punaise_visible:
+            self.carte.add(self.punaise)
+            self._punaise_visible = True
+        self.autour.disabled = False
+        self.message.value = "<i>Punaise posée (un clic dessus la retire).</i>"
+
+    def _retirer_punaise(self):
+        if self._punaise_visible:
+            self.carte.remove(self.punaise)
+            self._punaise_visible = False
+        self.autour.disabled = True
+        self.message.value = "<i>Cliquer sur le fleuve pour poser une punaise.</i>"
+
+    def _autour(self, _=None):
+        lat, lon = self.punaise.location
         x, y = VERS_L93.transform(lon, lat)
         a, b = self._xy(self.amont), self._xy(self.aval)
-        u = np.subtract(b, a) / max(np.hypot(*np.subtract(b, a)), 1e-9)
-        demi = min(max(np.hypot(*np.subtract(b, a)) / 2, 300.0), 2000.0)
-        self._placer_reperes((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi))
+        longueur = float(np.hypot(*np.subtract(b, a))) if self._reperes_visibles else LONGUEUR_PUNAISE_M
+        longueur = min(max(longueur, 600.0), 4000.0)
+        try:
+            amont, aval = reperes_autour(self.eau, x, y, longueur, self.distance_mer)
+        except ValueError as erreur:
+            self.message.value = f"<i>{erreur}</i>"
+            return
+        self._placer_reperes(amont, aval)
+        self._retirer_punaise()
+        self.message.value = f"<i>Repères placés de part et d'autre de la punaise ({longueur:.0f} m).</i>"
         self._signaler()
 
     # ---------------------------------------------------------------- dessin
@@ -270,6 +339,90 @@ class CarteZone:
                 xmin, xmax, ymin, ymax = min(x) - 500, max(x) + 500, min(y) - 500, max(y) + 500
             (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
             self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+
+
+class CarteApercu:
+    """Petite carte du domaine pour l'aperçu local du notebook 2 : un carré qu'on déplace (en faisant glisser son
+    centre) et dont on règle la taille avec un curseur vertical (tout en haut : toute la zone, dans la limite de
+    cote_max). on_change(centre_xy, cote_m) est appelé après chaque déplacement ou changement de taille."""
+
+    def __init__(self, on_change=None, hauteur="320px", cote_max=5000.0):
+        import ipywidgets as w
+        from ipyleaflet import AwesomeIcon, Marker
+        self.on_change, self.cote_max = on_change, cote_max
+        self.carte = _carte(hauteur, 13)
+        self.centre = Marker(location=(0, 0), draggable=True, title="Faire glisser pour déplacer le carré",
+                             icon=AwesomeIcon(name="arrows", marker_color="green", icon_color="white"))
+        self.centre.observe(self._deplace, names="location")
+        self.taille = w.IntSlider(value=600, min=200, max=int(cote_max), step=100, orientation="vertical",
+                                  continuous_update=False, readout=True, layout=w.Layout(height=hauteur))
+        self.taille.observe(self._deplace, names="value")
+        self.legende = w.HTML()
+        self._calques, self._interne, self.domaine = [], False, None
+        self.vide = w.HTML("<i style='color:#777'>Valider d'abord la zone (①) : la petite carte et l'aperçu "
+                           "apparaîtront ici.</i>")
+        self.contenu = w.VBox([self.legende, w.HBox([
+            w.Box([self.carte], layout=w.Layout(width="420px")),
+            w.VBox([w.HTML("<small>taille</small>"), self.taille], layout=w.Layout(align_items="center"))])],
+            layout=w.Layout(display="none"))
+        self.widget = w.VBox([self.vide, self.contenu])
+
+    @property
+    def centre_xy(self) -> tuple[float, float]:
+        lat, lon = self.centre.location
+        return VERS_L93.transform(lon, lat)
+
+    @property
+    def cote(self) -> float:
+        return float(self.taille.value)
+
+    def montrer(self, polygone, centre_xy):
+        """Affiche le domaine et place le carré au milieu de la zone (centre_xy). Le curseur va jusqu'à la taille
+        de toute la zone, dans la limite de cote_max."""
+        self.domaine = polygone
+        xmin, ymin, xmax, ymax = polygone.bounds
+        etendue = max(xmax - xmin, ymax - ymin)
+        maximum = int(min(etendue, self.cote_max) // 100 * 100) or 200
+        self._interne = True
+        self.taille.max = max(maximum, 300)
+        self.taille.value = min(self.taille.value, self.taille.max)
+        self.centre.location = _latlon(*centre_xy)
+        self._interne = False
+        self.legende.value = ("<small>Faire glisser le repère vert pour déplacer le carré ; le curseur règle sa "
+                              f"taille (tout en haut : {'toute la zone' if etendue <= self.cote_max else f'{self.taille.max} m, limite de l’aperçu'}).</small>")
+        if self.centre not in self.carte.layers:
+            self.carte.add(self.centre)
+        self.vide.layout.display, self.contenu.layout.display = "none", "flex"
+        (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
+        self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+        self._dessiner()
+
+    def cacher(self):
+        self.domaine = None
+        self.vide.layout.display, self.contenu.layout.display = "flex", "none"
+
+    def _dessiner(self):
+        for calque in self._calques:
+            self.carte.remove(calque)
+        self._calques = []
+        if self.domaine is None:
+            return
+        x, y = self.centre_xy
+        h = self.cote / 2
+        for geometrie, style, nom in ((self.domaine.simplify(5), {"color": "#000", "weight": 1, "fillColor": "#9cc3e6",
+                                                                  "fillOpacity": 0.35}, "domaine"),
+                                      (box(x - h, y - h, x + h, y + h), {"color": "#2e7d5b", "weight": 3,
+                                                                         "fillOpacity": 0.08}, "carré d'aperçu")):
+            calque = _geojson(geometrie, style, nom)
+            self.carte.add(calque)
+            self._calques.append(calque)
+
+    def _deplace(self, _changement=None):
+        if self._interne or self.domaine is None:
+            return
+        self._dessiner()
+        if self.on_change:
+            self.on_change(self.centre_xy, self.cote)
 
 
 class CarteMaregraphes:
