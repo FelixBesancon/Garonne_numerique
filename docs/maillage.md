@@ -93,8 +93,9 @@ préréglages). Le pas de temps proposé vaut environ 1 s par mètre de la plus 
 mailles de 5 m, comme Ambès v3.1). La durée est proportionnelle à nœuds × couches × pas de temps, calée
 sur l'essai Ambès (25 694 nœuds, 9 couches, 6 480 pas : 20 min sur 4 cœurs du hub).
 
-**Aperçu local.** Après « Afficher le domaine », le notebook dessine le vrai maillage sur un carré (600 m
-de côté par défaut, position et côté réglables), recalculé à chaque changement de finesse en une fraction
+**Aperçu local.** Après « Valider la zone », le notebook dessine le vrai maillage sur un carré (600 m
+de côté par défaut, au milieu de la zone d'intérêt ; on le déplace sur une petite carte du domaine, et un curseur
+vertical règle sa taille, jusqu'à toute la zone dans la limite de 5 km), recalculé à chaque changement de finesse en une fraction
 de seconde : de quoi juger un réglage avant de mailler tout le domaine. Le carré est maillé seul (ses bords
 sont des murs), donc la taille des mailles y est exacte, mais pas leur disposition au bord du carré.
 
