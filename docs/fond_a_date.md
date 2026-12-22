@@ -163,6 +163,7 @@ garonne-numerique/
     ├── entrees/giros/                     ← les fichiers de Giros, rangés par l'étape 0 (jamais modifiés)
     ├── exports/0_socle/                   ← le socle, produit par 0_socle/0_socle.ipynb (reconstruit à chaque exécution ; obligatoire avant l'étape 1)
     │   └── emprises_leves.parquet         ← rectangle de chaque levé (calculé une fois, effacé avec le socle)
+    ├── exports/1_bathymetrie/guide_reglages.html  ← guide des réglages, tous les cas (bouton du notebook 1, section 4)
     └── exports/1_bathymetrie/AAAAMMJJ_<sources>_<id>/   ← un dossier par fond exporté
         ├── rapport.html                   ← tableau de bord, à ouvrir en premier (ex-index.html)
         ├── manifeste.json                 ← origine, réglages, contrôles : lu par le notebook 2
@@ -441,6 +442,10 @@ Ordre proposé : `4_exporter`, puis `3_comparer`.
 ### 3. Rapports
 - [x] **Guide des paramètres** (`guide_parametres.html`) : sources, principe, taille des carrés, sélection, priorité,
       frontière / recouvrement, lissage, relief, alertes, zéro d'étiage, lexique.
+- [x] **Guide des réglages, tous les cas** (`guide_reglages.html`, bouton en haut du formulaire du notebook 1) : les mêmes
+      schémas sans les valeurs d'un export, plus deux cartes de vrais sondages (points bruts et grilles de 2,5, 5 et 10 m
+      à deux niveaux de zoom ; exclusions sans, par carré, par emprise). Les mêmes cartes s'affichent sous l'aperçu,
+      sur le fond en cours (`garonne/fond/illustrations.py`).
 - [x] Tableaux des frontières et recouvrements : familles (S/C/G), tri par fiabilité, lignes de moins de 500 m² grisées,
       écart max ; les souilles comptent dans les alertes de recouvrement.
 - [x] **Masquage** des levés secondaires sous l'emprise des levés prioritaires (option du formulaire,
