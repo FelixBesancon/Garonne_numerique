@@ -31,3 +31,18 @@ def test_punaise_et_reperes_autour():
     assert carte._reperes_visibles and carte.autour.disabled                 # repères placés, punaise retirée
     carte._clic(type="click", coordinates=_latlon(430000.0, 6420000.0))      # en ville : pas de punaise
     assert carte.autour.disabled
+
+
+def test_carte_apercu():
+    from shapely.geometry import box
+
+    from garonne.maillage.carte import CarteApercu
+
+    vus = []
+    c = CarteApercu(on_change=lambda centre, cote: vus.append(cote), cote_max=5000)
+    c.montrer(box(0, 0, 3000, 2000), (1500, 1000))
+    assert c.taille.max == 3000 and c.contenu.layout.display == "flex"     # tout en haut : toute la zone
+    c.taille.value = 1000
+    assert vus == [1000.0]
+    c.cacher()
+    assert c.vide.layout.display == "flex"

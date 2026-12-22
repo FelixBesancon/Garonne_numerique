@@ -163,13 +163,27 @@ def _tailles_parent(chemin: str):
 APERCU_LOCAL_COTE_M = 600.0
 
 
-def apercu_local(ap: Apercu, finesse: tailles.Finesse, cote_m: float = APERCU_LOCAL_COTE_M, s: float = 0.0):
-    """Le vrai maillage, mais seulement sur un carré de cote_m autour du point s de l'axe de la zone (en
-    quelques secondes), pour juger d'un réglage de finesse avant de tout mailler. Bords = rives et bords du
-    carré (pas de frontière ouverte). Renvoie (maillage, carré, morceau de domaine maillé)."""
-    from shapely.geometry import LineString, box
+APERCU_LOCAL_MAX_M = 5000.0        # au-delà, l'aperçu devient un maillage complet : trop long pour un aperçu
+
+
+def centre_zone(ap: Apercu) -> tuple[float, float]:
+    """Le milieu de la zone d'intérêt (sur son axe), en Lambert-93."""
     z = ap.domaine.zone
-    cx, cy = z.vers_xy(np.array([s]), np.array([0.0]))
+    x, y = z.vers_xy(np.array([(z.s_min + z.s_max) / 2]), np.array([0.0]))
+    return float(x[0]), float(y[0])
+
+
+def apercu_local(ap: Apercu, finesse: tailles.Finesse, cote_m: float = APERCU_LOCAL_COTE_M, s: float = 0.0,
+                 centre: tuple[float, float] | None = None):
+    """Le vrai maillage, mais seulement sur un carré de cote_m (en quelques secondes), pour juger d'un réglage de
+    finesse avant de tout mailler. Carré centré sur `centre` (Lambert-93), sinon sur le point s de l'axe de la zone.
+    Bords = rives et bords du carré (pas de frontière ouverte). Renvoie (maillage, carré, morceau de domaine maillé)."""
+    from shapely.geometry import LineString, box
+    if centre is None:
+        z = ap.domaine.zone
+        cx, cy = z.vers_xy(np.array([s]), np.array([0.0]))
+    else:
+        cx, cy = np.array([centre[0]]), np.array([centre[1]])
     carre = box(cx[0] - cote_m / 2, cy[0] - cote_m / 2, cx[0] + cote_m / 2, cy[0] + cote_m / 2)
     morceau = ap.domaine.polygone.intersection(carre)
     if morceau.is_empty:

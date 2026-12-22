@@ -2,7 +2,7 @@
 carte.py : carte interactive de la zone à mailler (notebook 2_maillage), avec ipyleaflet.
 
 La carte montre le contour en eau de Gironde XL, la zone d'intérêt et les deux sections ouvertes (là où
-le domaine sera coupé), puis, après « Afficher le domaine », le domaine et ses frontières ouvertes.
+le domaine sera coupé), puis, après « Valider la zone », le domaine et ses frontières ouvertes.
 
 Deux façons de définir une zone (14/12/2026) :
 - **faire glisser les repères** 🔴 Amont et 🔵 Aval aux deux bouts du tronçon étudié ;
@@ -339,6 +339,90 @@ class CarteZone:
                 xmin, xmax, ymin, ymax = min(x) - 500, max(x) + 500, min(y) - 500, max(y) + 500
             (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
             self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+
+
+class CarteApercu:
+    """Petite carte du domaine pour l'aperçu local du notebook 2 : un carré qu'on déplace (en faisant glisser son
+    centre) et dont on règle la taille avec un curseur vertical (tout en haut : toute la zone, dans la limite de
+    cote_max). on_change(centre_xy, cote_m) est appelé après chaque déplacement ou changement de taille."""
+
+    def __init__(self, on_change=None, hauteur="320px", cote_max=5000.0):
+        import ipywidgets as w
+        from ipyleaflet import AwesomeIcon, Marker
+        self.on_change, self.cote_max = on_change, cote_max
+        self.carte = _carte(hauteur, 13)
+        self.centre = Marker(location=(0, 0), draggable=True, title="Faire glisser pour déplacer le carré",
+                             icon=AwesomeIcon(name="arrows", marker_color="green", icon_color="white"))
+        self.centre.observe(self._deplace, names="location")
+        self.taille = w.IntSlider(value=600, min=200, max=int(cote_max), step=100, orientation="vertical",
+                                  continuous_update=False, readout=True, layout=w.Layout(height=hauteur))
+        self.taille.observe(self._deplace, names="value")
+        self.legende = w.HTML()
+        self._calques, self._interne, self.domaine = [], False, None
+        self.vide = w.HTML("<i style='color:#777'>Valider d'abord la zone (①) : la petite carte et l'aperçu "
+                           "apparaîtront ici.</i>")
+        self.contenu = w.VBox([self.legende, w.HBox([
+            w.Box([self.carte], layout=w.Layout(width="420px")),
+            w.VBox([w.HTML("<small>taille</small>"), self.taille], layout=w.Layout(align_items="center"))])],
+            layout=w.Layout(display="none"))
+        self.widget = w.VBox([self.vide, self.contenu])
+
+    @property
+    def centre_xy(self) -> tuple[float, float]:
+        lat, lon = self.centre.location
+        return VERS_L93.transform(lon, lat)
+
+    @property
+    def cote(self) -> float:
+        return float(self.taille.value)
+
+    def montrer(self, polygone, centre_xy):
+        """Affiche le domaine et place le carré au milieu de la zone (centre_xy). Le curseur va jusqu'à la taille
+        de toute la zone, dans la limite de cote_max."""
+        self.domaine = polygone
+        xmin, ymin, xmax, ymax = polygone.bounds
+        etendue = max(xmax - xmin, ymax - ymin)
+        maximum = int(min(etendue, self.cote_max) // 100 * 100) or 200
+        self._interne = True
+        self.taille.max = max(maximum, 300)
+        self.taille.value = min(self.taille.value, self.taille.max)
+        self.centre.location = _latlon(*centre_xy)
+        self._interne = False
+        self.legende.value = ("<small>Faire glisser le repère vert pour déplacer le carré ; le curseur règle sa "
+                              f"taille (tout en haut : {'toute la zone' if etendue <= self.cote_max else f'{self.taille.max} m, limite de l’aperçu'}).</small>")
+        if self.centre not in self.carte.layers:
+            self.carte.add(self.centre)
+        self.vide.layout.display, self.contenu.layout.display = "none", "flex"
+        (la0, lo0), (la1, lo1) = _latlon(xmin, ymin), _latlon(xmax, ymax)
+        self.carte.fit_bounds([[la0, lo0], [la1, lo1]])
+        self._dessiner()
+
+    def cacher(self):
+        self.domaine = None
+        self.vide.layout.display, self.contenu.layout.display = "flex", "none"
+
+    def _dessiner(self):
+        for calque in self._calques:
+            self.carte.remove(calque)
+        self._calques = []
+        if self.domaine is None:
+            return
+        x, y = self.centre_xy
+        h = self.cote / 2
+        for geometrie, style, nom in ((self.domaine.simplify(5), {"color": "#000", "weight": 1, "fillColor": "#9cc3e6",
+                                                                  "fillOpacity": 0.35}, "domaine"),
+                                      (box(x - h, y - h, x + h, y + h), {"color": "#2e7d5b", "weight": 3,
+                                                                         "fillOpacity": 0.08}, "carré d'aperçu")):
+            calque = _geojson(geometrie, style, nom)
+            self.carte.add(calque)
+            self._calques.append(calque)
+
+    def _deplace(self, _changement=None):
+        if self._interne or self.domaine is None:
+            return
+        self._dessiner()
+        if self.on_change:
+            self.on_change(self.centre_xy, self.cote)
 
 
 class CarteMaregraphes:

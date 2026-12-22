@@ -157,7 +157,7 @@ le fichier `girxl_GC_MOR1808tm_93V5.slf` du dépôt Gironde XL 3D, qui donne les
    méthode ; la grille proposée par le fond vient en tête), et la **zone** : une zone de la bibliothèque
    (par exemple « Ambès, postes 501 à 512 ») ou une zone personnalisée (centre en Lambert-93, cap du
    fleuve vers l'aval, étendue de la zone d'intérêt, marge jusqu'aux sections ouvertes).
-3. Cliquer sur **« Afficher le domaine »** : la carte montre le domaine, les deux sections ouvertes
+3. Cliquer sur **« Valider la zone »** : la carte montre le domaine, les deux sections ouvertes
    (rouge : amont, bleu : aval) et les levés du fond. L'estimation du nombre de nœuds et de la durée
    d'un calcul de 48 h s'affiche, et suit en direct les curseurs de finesse.
 4. Choisir un **préréglage** (Économique, Standard, Fin) ou ajuster les curseurs : toucher un curseur passe en mode expert.
