@@ -37,3 +37,10 @@ def test_figures_et_guide_general(tmp_path):
     assert html.lower().count("cet assemblage") == 1          # seulement dans le renvoi au guide de chaque export
     sans_points = guide.page_generale(None)
     assert "Sur une vraie carte" not in sans_points
+
+
+def test_guide_general_versionne():
+    """Le guide du dépôt existe, et il est fait sur des sondages fabriqués (dépôt public : aucune donnée du Port)."""
+    html = guide.FICHIER_GUIDE_GENERAL.read_text(encoding="utf-8")
+    assert "Sur une vraie carte : points bruts et grilles" in html and "sondages d'exemple" in html
+    assert set(il.sondages_exemple()["famille"]) == {"generaux", "chenal", "souilles"}

@@ -27,6 +27,30 @@ COTE_ZOOM_M = 150.0
 COTE_EXCLUSIONS_M = 300.0
 
 
+def sondages_exemple(graine: int = 0) -> pd.DataFrame:
+    """Des sondages fabriqués, réalistes, pour le guide général versionné dans le dépôt (aucune donnée du Port) :
+    une feuille de généraux (lignes à 35 m), un chenal en biais (lignes à 15 m) au fond plus creux, et une souille
+    (lignes à 6 m) draguée au bord du chenal. Profondeurs en m sous le zéro d'étiage."""
+    r = np.random.default_rng(graine)
+    x0, y0, morceaux = 400_000.0, 6_450_000.0, []
+
+    def fond(x, y):                     # un chenal plus profond, en biais, au milieu de la vue
+        axe = y - y0 - 0.15 * (x - x0) - 150
+        return 5.5 + 4.5 * np.exp(-(axe / 260) ** 2) + 0.4 * np.sin((x - x0) / 180)
+
+    def lignes(famille, zone, xa, xb, ya, yb, espacement, pas, decalage):
+        for y in np.arange(ya, yb, espacement):
+            x = np.arange(xa, xb, pas) + r.normal(0, .5, len(np.arange(xa, xb, pas)))
+            yy = y + r.normal(0, .8, len(x)) + 0.15 * (x - xa)
+            morceaux.append(pd.DataFrame(dict(x=x, y=yy, z=fond(x, yy) + decalage + r.normal(0, .08, len(x)),
+                                              famille=famille, zone_projet=zone)))
+
+    lignes("generaux", "GXF_exemple", x0 - 900, x0 + 900, y0 - 1050, y0 + 700, 35, 3, 0.0)
+    lignes("chenal", "chenal_exemple", x0 - 900, x0 + 900, y0 - 150, y0 + 150, 15, 1.5, 0.3)
+    lignes("souilles", "souille_exemple", x0 + 150, x0 + 400, y0 + 50, y0 + 150, 6, 1, 2.0)
+    return pd.concat(morceaux, ignore_index=True)
+
+
 def choisir_centre(points: pd.DataFrame, cote_m: float = COTE_EXCLUSIONS_M) -> tuple[float, float]:
     """Le centre d'une fenêtre de `cote_m` où se mêlent le plus de sondages de chenal (ou de souille) et de
     généraux : c'est là que les réglages font une différence visible. À défaut, la fenêtre la plus dense."""
