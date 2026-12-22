@@ -129,7 +129,13 @@ def figure_apercu_local(maillage, carre, ap, finesse, taille=(8, 8)):
     noeuds = f"{maillage.noeuds:,}".replace(",", " ")
     ax.set_title(f"Aperçu local ({xmax - xmin:.0f} m de côté) : {noeuds} nœuds, "
                  f"mailles de {np.percentile(l, 5):.0f} à {np.percentile(l, 95):.0f} m", fontsize=10)
-    ax.legend(fontsize=8, loc="upper right", markerscale=3)
+    if len(dedans):
+        ax.legend(fontsize=8, loc="upper right", markerscale=3)
+    else:            # aucun sondage : les mailles suivent la finesse « rives, non sondé »
+        ax.text(0.5, 0.02, "Aucun sondage dans ce carré : les mailles suivent la finesse « rives, non sondé ».\n"
+                "Déplacer le carré sur une zone levée pour juger la finesse des souilles ou du chenal.",
+                transform=ax.transAxes, ha="center", va="bottom", fontsize=9, color="#b35900",
+                bbox=dict(facecolor="white", edgecolor="#f0c27a", alpha=.9))
     ax.set_xticks([]); ax.set_yticks([])
     fig.tight_layout()
     return fig
