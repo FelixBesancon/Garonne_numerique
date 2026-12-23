@@ -95,6 +95,7 @@ class Apercu:
     grille_xy: np.ndarray | None = None      # points réguliers dans le domaine, pour l'estimation
     aire_point_m2: float = 0.0
     loin: object = None                      # domaine complet : taille de Gironde XL loin des sondages
+    extension: domaines.Extension | None = None   # extension du fleuve aux levés (None : non demandée)
 
     def champ(self, finesse: tailles.Finesse) -> tailles.ChampTaille:
         return tailles.ChampTaille(self.fond[["x", "y"]].to_numpy(), self.fond["famille"].to_numpy(), finesse,
@@ -111,15 +112,34 @@ class Apercu:
         return sonde / self.domaine.polygone.area
 
 
+def etendre_par_defaut(zone: domaines.Zone) -> bool:
+    """Extension aux levés : oui pour un tronçon, non pour l'estuaire complet (bassins, terre-pleins)."""
+    return not zone.complet
+
+
 def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path | None = None,
-           fond: pd.DataFrame | None = None, methode: str | None = None) -> Apercu:
-    """Découpe le domaine et calcule les surfaces par famille (quelques secondes, rien n'est écrit)."""
+           fond: pd.DataFrame | None = None, methode: str | None = None, etendre: bool | None = None) -> Apercu:
+    """Découpe le domaine et calcule les surfaces par famille (quelques secondes, rien n'est écrit).
+
+    etendre : étendre le fleuve de Gironde XL aux levés qui débordent de ses rives (domaines.etendre_aux_leves) ;
+    par défaut, oui pour un tronçon et non pour l'estuaire complet."""
     chemin_parent = str(chemin_parent or geometrie_parent())
     eau = domaines.contour_parent(chemin_parent)
-    domaine = (domaines.domaine_complet(zone, eau, chemin_parent) if zone.complet
-               else domaines.decouper(zone, eau))
     fond = charger_fond(fond_export, methode) if fond is None else fond
     r = fond.attrs.get("resolution_m", 5.0)
+    etendre = etendre_par_defaut(zone) if etendre is None else etendre
+    extension, eau_domaine = None, eau
+    if etendre:
+        bande = zone.bande(zone.s_amont, zone.s_aval) if not zone.complet else None
+        bx, by = fond.x.to_numpy(), fond.y.to_numpy()
+        if bande is not None:
+            xmin_b, ymin_b, xmax_b, ymax_b = bande.bounds
+            sel = (bx >= xmin_b) & (bx <= xmax_b) & (by >= ymin_b) & (by <= ymax_b)
+            sel[sel] = shapely.contains_xy(bande, bx[sel], by[sel])
+            bx, by = bx[sel], by[sel]
+        eau_domaine, extension = domaines.etendre_aux_leves(eau, bx, by, r)
+    domaine = (domaines.domaine_complet(zone, eau_domaine, chemin_parent) if zone.complet
+               else domaines.decouper(zone, eau_domaine))
     xmin, ymin, xmax, ymax = domaine.polygone.bounds
     proche = fond[(fond.x >= xmin) & (fond.x <= xmax) & (fond.y >= ymin) & (fond.y <= ymax)]
     dedans = proche[shapely.contains_xy(domaine.polygone, proche.x.to_numpy(), proche.y.to_numpy())]
@@ -140,7 +160,7 @@ def apercu(fond_export: exports.Export, zone: domaines.Zone, chemin_parent: Path
                       & (fond.y >= ymin - marge) & (fond.y <= ymax + marge)].reset_index(drop=True)
     fond_local.attrs = dict(fond.attrs)
     return Apercu(fond_export, fond_local, domaine, surfaces, eau, np.c_[gx[garde], gy[garde]], pas * pas,
-                  loin=_tailles_parent(chemin_parent) if zone.complet else None)
+                  loin=_tailles_parent(chemin_parent) if zone.complet else None, extension=extension)
 
 
 @lru_cache(maxsize=2)
@@ -297,6 +317,7 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
     parent = resultat.chemin_parent
     reglages = {"zone": z.en_dict(), "prereglage": resultat.prereglage, "finesse": resultat.finesse.en_dict(),
                 "interpolation_fond": resultat.interpolation,
+                "etendre_aux_leves": resultat.apercu.extension is not None,
                 "geometrie_parent": {"fichier": parent.name, "octets": parent.stat().st_size}}
     fond_id = resultat.apercu.fond_export.id
     methode = resultat.apercu.fond.attrs.get("methode")
@@ -327,6 +348,9 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
         repartition_couches="resserrées près du fond, raison 1,2 (Gironde XL, user_mesh_transf.f)",
         pas_de_temps_propose_s=est.pas_de_temps_s, minutes_48h_estimees=round(est.minutes_48h, 1),
         frontieres_liquides=resultat.frontieres,
+        extension_leves=(None if resultat.apercu.extension is None else
+                         {"aire_m2": round(resultat.apercu.extension.aire_m2), "morceaux": resultat.apercu.extension.nb_ajouts,
+                          "ecartes": resultat.apercu.extension.nb_ecartes, "detail": resultat.apercu.extension.texte()}),
         sections={nom: list(ligne.coords) for nom, ligne in resultat.domaine.ouvertes},
         origine_coordonnees=origine,
         fond={"id": fond_id, "dossier": str(resultat.apercu.fond_export.dossier), "methode": methode or "bathy_globale",
@@ -346,10 +370,10 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
 
 def lancer(fond_export: exports.Export, zone: domaines.Zone, prereglage: str = "standard",
            finesse: tailles.Finesse | None = None, methode: str | None = None,
-           interpolation: str = fond_mod.INTERPOLATION_DEFAUT) -> Resultat:
+           interpolation: str = fond_mod.INTERPOLATION_DEFAUT, etendre: bool | None = None) -> Resultat:
     """Aperçu, maillage et export d'un coup (pour un script ou un test)."""
     finesse = finesse or tailles.prereglage(prereglage)
-    return exporter(calculer(apercu(fond_export, zone, methode=methode), finesse, prereglage,
+    return exporter(calculer(apercu(fond_export, zone, methode=methode, etendre=etendre), finesse, prereglage,
                              interpolation=interpolation))
 
 

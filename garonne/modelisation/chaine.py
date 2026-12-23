@@ -330,7 +330,7 @@ def controler(res: Resultat) -> list[Controle]:
             if meteo.get("format") == "binaire":
                 g = Selafin.ouvrir(chemin)
                 nb_pas, fin_h = len(g.temps), float(g.temps[-1]) / 3600
-                manque = {"WIND ALONG X", "WIND ALONG Y", "AIR PRESSURE"} - {v.strip() for v in g.variables}
+                manque = {"WIND VELOCITY U", "WIND VELOCITY V", "SURFACE PRESSURE"} - {v.strip() for v in g.variables}
                 ok = (fin_h >= r["duree_h"] - 1e-6 and not manque and g.npoin == int(res.maillage.manifeste["noeuds"]))
                 detail = (f" ; {g.npoin} nœuds" + (f" (le maillage en a {res.maillage.manifeste['noeuds']})"
                                                      if g.npoin != int(res.maillage.manifeste["noeuds"]) else "")

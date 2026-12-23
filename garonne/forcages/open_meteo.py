@@ -6,7 +6,8 @@ propres appels, au centre de la zone ou sur une grille de points qui couvre le d
 - **un point** : le vent reste uniforme, mais il est pris au centre de la zone ; il va dans `meteo.dat` (fichier
   texte, comme Gironde XL) ;
 - **grille** : des points tous les 2,5 km ou 1,5 km, interpolés sur les nœuds du maillage, heure par heure ; ils
-  vont dans `meteo.slf` (fichier binaire de TELEMAC : WIND ALONG X, WIND ALONG Y, AIR PRESSURE à chaque nœud).
+  vont dans `meteo.slf` (fichier binaire de TELEMAC : WIND VELOCITY U, WIND VELOCITY V, SURFACE PRESSURE et
+  AIR TEMPERATURE à chaque nœud, les noms que TELEMAC cherche dans un « BINARY ATMOSPHERIC DATA FILE »).
 
 Source : AROME France HD (mailles d'environ 1,5 km), disponible dans l'archive des prévisions d'Open-Meteo depuis le
 13/11/2022. Une variable absente d'AROME HD est reprise du mélange Météo-France d'Open-Meteo (MODELE_SECOURS).
@@ -39,7 +40,8 @@ URL_PREVISION = "https://api.open-meteo.com/v1/forecast"
 MODELE = "meteofrance_arome_france_hd"
 MODELE_SECOURS = "meteofrance_seamless"
 LIBELLE_MODELE = "AROME France HD (Météo-France), environ 1,5 km"
-VARIABLES = ("wind_speed_10m", "wind_direction_10m", "pressure_msl")
+VARIABLES = ("wind_speed_10m", "wind_direction_10m", "pressure_msl", "temperature_2m")
+TEMPERATURE_DEFAUT_C = 15.0   # sans température d'Open-Meteo (TELEMAC la lit, mais sans échange de chaleur ne s'en sert pas)
 ARCHIVE_DEPUIS = pd.Timestamp("2022-11-13", tz="UTC")
 JOURS_ARCHIVE = 3          # au-delà de 3 jours dans le passé, l'archive ; sinon, l'API des prévisions
 POINTS_PAR_APPEL = 100     # une liste de points par appel (Open-Meteo en accepte 1000, l'adresse reste courte ainsi)
@@ -53,7 +55,7 @@ FINESSES = {
     "grille_2500": ("Grille d'environ 2,5 km", 2500.0),
     "grille_1500": ("Grille d'environ 1,5 km (finesse d'AROME)", 1500.0),
 }
-FINESSE_DEFAUT = "point"
+FINESSE_DEFAUT = "grille_2500"
 
 _VERS_WGS84 = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
 
@@ -67,6 +69,7 @@ class Champ:
     vent_x: np.ndarray         # (temps, points), m/s, vers où il souffle, axes Lambert-93
     vent_y: np.ndarray
     pression: np.ndarray       # Pa, ramenée au niveau de la mer
+    temperature: np.ndarray    # °C, à 2 m
     finesse: str = FINESSE_DEFAUT
     pas_m: float | None = None  # espacement réel de la grille (élargi au-delà de POINTS_MAX points)
 
@@ -86,7 +89,7 @@ class Champ:
         (le plus proche hors de leur enveloppe), puis dans le temps. Renvoie {nom: tableau (len(tau), nœuds)}."""
         pts = np.c_[self.x, self.y]
         sortie = {}
-        for nom in ("vent_x", "vent_y", "pression"):
+        for nom in ("vent_x", "vent_y", "pression", "temperature"):
             val = getattr(self, nom)
             if len(pts) >= 3:
                 lin = LinearNDInterpolator(pts, val.T)
@@ -243,11 +246,11 @@ def champ(xn, yn, centre, debut, fin, finesse: str = FINESSE_DEFAUT, requete=Non
     jour0, jour1 = debut.floor("D"), fin.ceil("D")
     cle = hashlib.sha1(np.round(np.r_[px, py]).astype(np.int64).tobytes()).hexdigest()[:10]
     fichier = config.dossier_entree("open_meteo") / f"{finesse}_{cle}_{jour0:%Y%m%d}_{jour1:%Y%m%d}.npz"
-    if cache and fichier.exists():
-        z = np.load(fichier)
+    z = np.load(fichier) if cache and fichier.exists() else None
+    if z is not None and all(v in z for v in VARIABLES):
         temps = pd.DatetimeIndex(pd.to_datetime(z["temps"]), tz="UTC")
         vals = {v: z[v] for v in VARIABLES}
-    else:
+    else:                                   # pas encore téléchargé (ou cache d'une version sans température)
         temps, vals = telecharger(px, py, jour0, jour1, requete)
         if cache:
             fichier.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +259,9 @@ def champ(xn, yn, centre, debut, fin, finesse: str = FINESSE_DEFAUT, requete=Non
     vitesse = _combler(temps, vals["wind_speed_10m"], "vitesse du vent")
     direction = _combler(temps, vals["wind_direction_10m"], "direction du vent")
     pression = _combler(temps, vals["pressure_msl"], "pression") * 100.0           # hPa → Pa
+    temperature = (np.full_like(pression, TEMPERATURE_DEFAUT_C) if np.isnan(vals["temperature_2m"]).all()
+                   else _combler(temps, vals["temperature_2m"], "température"))
     lons, lats = _VERS_WGS84.transform(px, py)
     vx, vy = composantes(vitesse, direction, convergence_deg(np.atleast_1d(lons), np.atleast_1d(lats))[None, :])
     garde = (temps >= debut - pd.Timedelta(hours=1)) & (temps <= fin + pd.Timedelta(hours=1))
-    return Champ(temps[garde], px, py, vx[garde], vy[garde], pression[garde], finesse, pas)
+    return Champ(temps[garde], px, py, vx[garde], vy[garde], pression[garde], temperature[garde], finesse, pas)

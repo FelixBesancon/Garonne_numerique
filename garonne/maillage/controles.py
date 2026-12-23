@@ -51,6 +51,9 @@ def _angle_section_rive(resultat, code: int) -> float:
     return float(min(angles)) if angles else np.nan
 
 
+PART_EXTENSION_ALERTE = 0.10    # extension aux levés de plus de 10 % du domaine : à regarder
+
+
 def controler(resultat) -> list[Controle]:
     m, f, finesse, zone = resultat.maillage, resultat.fond, resultat.finesse, resultat.domaine.zone
     liste = []
@@ -115,6 +118,17 @@ def controler(resultat) -> list[Controle]:
     liste.append(Controle("Fond aux nœuds", ATTENTION if part_parent > PART_PARENT_ALERTE else OK,
                           f"levé {parts[1]:.0%}, interpolé {parts[2]:.0%}, modèle parent {parts[3]:.0%} ; "
                           f"dans la zone d'intérêt, {part_parent:.0%} des nœuds loin de tout sondage"))
+
+    # Extension du fleuve aux levés
+    ext = resultat.apercu.extension
+    if ext is None:
+        liste.append(Controle("Extension aux levés", OK, "non demandée : rives de Gironde XL"))
+    else:
+        grande = ext.aire_m2 > PART_EXTENSION_ALERTE * resultat.domaine.polygone.area
+        liste.append(Controle("Extension aux levés", ATTENTION if (grande or ext.nb_ecartes) else OK,
+                              ext.texte() + (f" ; plus de {PART_EXTENSION_ALERTE:.0%} du domaine : regarder la carte du "
+                                             f"domaine (en vert)" if grande else "")
+                              + (" ; morceaux écartés en rouge sur la carte du domaine" if ext.nb_ecartes else "")))
 
     # Nœuds secs (information)
     secs = float((f.profondeur_zh < 0).mean())

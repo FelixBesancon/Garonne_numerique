@@ -347,3 +347,22 @@ def test_aval_toujours_vers_la_mer():
     assert km == sorted(km)                                      # de l'aval vers l'amont, méandre de Bordeaux compris
     assert carte.ordonner(pont_de_pierre, bacalan, d) == (pont_de_pierre, bacalan)
     assert carte.ordonner(bacalan, pont_de_pierre, d) == (pont_de_pierre, bacalan)
+
+
+def test_extension_aux_leves():
+    """Les carrés sondés qui débordent des rives sont ajoutés au fleuve ; un bassin loin des rives est écarté."""
+    from shapely.geometry import box
+    eau = box(0, 0, 1000, 200)                                    # le fleuve
+    g = np.arange(2.5, 40, 5.0)
+    souille = np.array([(400 + a, 200 + b) for a in g * 4 for b in g])          # déborde de 40 m au nord
+    bassin = np.array([(800 + a, 230 + b) for a in g for b in np.arange(2.5, 400, 5.0)])   # 400 m vers le nord
+    isole = np.array([(100 + a, 600 + b) for a in g for b in g])                # loin du fleuve
+    pts = np.r_[souille, bassin, isole]
+    etendue, ext = domaines.etendre_aux_leves(eau, pts[:, 0], pts[:, 1], 5.0)
+    assert ext.nb_ajouts == 1 and ext.nb_ecartes == 2
+    assert etendue.contains(domaines.Point(420, 230)) and not etendue.contains(domaines.Point(820, 500))
+    assert etendue.area > eau.area and "écarté" in ext.texte()
+    # rien ne déborde : rien ne change
+    dedans = np.array([(500.0, 100.0), (505.0, 100.0)])
+    e2, ext2 = domaines.etendre_aux_leves(eau, dedans[:, 0], dedans[:, 1])
+    assert e2 is eau and ext2.nb_ajouts == 0

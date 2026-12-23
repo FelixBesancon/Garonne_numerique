@@ -37,8 +37,9 @@ def _zone_interet(ax, zone, polygone=None):
             ax.plot(*g.exterior.xy, ":", color="#555", lw=1.2, label="zone d'intérêt")
 
 
-def figure_domaine(domaine, fond, eau=None, taille=(9, 8)):
-    """Le domaine découpé, les sections ouvertes, les carrés du fond par famille."""
+def figure_domaine(domaine, fond, eau=None, taille=(9, 8), extension=None):
+    """Le domaine découpé, les sections ouvertes, les carrés du fond par famille ; avec l'extension aux levés, les
+    surfaces ajoutées (vert) et les morceaux écartés (rouge)."""
     fig, ax = plt.subplots(figsize=taille)
     xmin, ymin, xmax, ymax = domaine.polygone.buffer(400).bounds
     if eau is not None:
@@ -50,6 +51,12 @@ def figure_domaine(domaine, fond, eau=None, taille=(9, 8)):
         for famille, couleur in COULEURS_FAMILLES.items():
             sous = dedans[dedans["famille"] == famille]
             ax.scatter(sous.x, sous.y, s=0.3, c=couleur, label=f"fond : {famille}", rasterized=True)
+    if extension is not None:
+        for geom, couleur, libelle in ((extension.ajout, "#2ca02c", "ajouté (levés hors des rives de Gironde XL)"),
+                                       (extension.ecartes, "#d62728", "écarté (non relié ou trop loin des rives)")):
+            for k, g in enumerate(getattr(geom, "geoms", [geom])):
+                if not g.is_empty and hasattr(g, "exterior"):
+                    ax.fill(*g.exterior.xy, color=couleur, alpha=.55, lw=0, label=libelle if k == 0 else None)
     ax.plot(*domaine.polygone.exterior.xy, color="k", lw=1.2, label="domaine")
     for ile in domaine.polygone.interiors:
         ax.plot(*ile.xy, color="k", lw=1)
