@@ -35,9 +35,17 @@ recalage de l'étape 3), puis appariées à 3 h près.
 
 | Verdict | Condition (seuils réglables) |
 |---|---|
-| 🟢 favorable | à chaque marégraphe observé : RMSE ≤ 0,15 m, au moins une pleine et une basse mer, et à chacune un écart de cote ≤ 0,20 m et un écart d'heure ≤ 15 min |
+| 🟢 favorable | à chaque marégraphe observé : RMSE ≤ 0,20 m (ou ≤ RMSE des forçages + 0,05 m, si elle est plus grande), au moins une pleine et une basse mer, et à chacune un écart de cote ≤ 0,20 m et un écart d'heure ≤ 15 min |
 | 🟠 à revoir | un seuil est dépassé à au moins un marégraphe (le rapport dit lequel) |
 | ⚪ non évaluable | aucune observation SHOM sur la période |
+
+**Pourquoi un seuil qui suit les forçages.** Le calcul reçoit à ses sections la marée de Gironde XL recalée
+sur le SHOM (étape 3), qui a déjà son propre écart au marégraphe. Il ne peut pas faire mieux que cette marée :
+si elle dépasse déjà 0,20 m, un seuil fixe reprocherait au modèle local un défaut du recalage. Le seuil devient
+alors « RMSE des forçages + 0,05 m » : on vérifie que le modèle local ne dégrade pas la marée qu'on lui donne.
+Le tableau du rapport donne les deux RMSE et le seuil appliqué ; si elles sont proches, les pistes renvoient
+vers l'étape 3. La RMSE des forçages est calculée sur la même période, au marégraphe du recalage (fichier
+`maregraphe.csv` des forçages) ; pour un autre marégraphe, seul le seuil de principe s'applique.
 
 Un verdict **favorable** est enregistré avec l'**empreinte du modèle** de l'essai (maillage, forçages,
 frottement, pas de temps, couches). Le calcul complet du même modèle (étape 5) a alors un voyant « Essai
