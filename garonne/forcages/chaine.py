@@ -787,27 +787,42 @@ def figure_carte_vent(res: Resultat):
     ch, m = res.champ_meteo, res.maillage
     dans = (ch.temps >= res.depart) & (ch.temps <= res.fin)
     k = int(np.flatnonzero(dans)[np.argmax(np.hypot(ch.vent_x, ch.vent_y)[dans].mean(axis=1))]) if dans.any() else 0
+    from matplotlib.colors import Normalize
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
     fig, ax = plt.subplots(figsize=(7.5, 6.5))
-    ax.scatter(m.x, m.y, s=.3, color="#9cc3e0", label="nœuds du maillage")
+    ax.scatter(m.x, m.y, s=.3, color="#9cc3e0")
+    # le vent réellement imposé : un échantillon de nœuds, assez espacés pour que les flèches ne se chevauchent pas
     v = np.hypot(ch.vent_x[k], ch.vent_y[k])
-    etendue = max(np.ptp(np.r_[ch.x, m.x]), np.ptp(np.r_[ch.y, m.y])) or 1.0
-    echelle = max(float(v.max()), 0.1) / (etendue / 8)        # le vent le plus fort : 1/8 de la carte
-    q = ax.quiver(ch.x, ch.y, ch.vent_x[k], ch.vent_y[k], v, cmap="viridis", angles="xy", scale_units="xy",
-                  scale=echelle, width=.004, label="points d'Open-Meteo")
-    # le vent réellement imposé : un échantillon de nœuds, sur une grille d'environ 10 × 10 cases
-    pas = max(np.ptp(m.x), np.ptp(m.y)) / 10 or 1.0
-    _, choix = np.unique(np.c_[np.floor(m.x / pas), np.floor(m.y / pas)], axis=0, return_index=True)
+    etendue_zone = max(np.ptp(m.x), np.ptp(m.y)) or 1.0
+    longueur = min(0.45 * (ch.pas_m or 2500.0), etendue_zone / 4)      # flèche du vent le plus fort, en m
+    echelle = max(float(v.max()), 0.1) / longueur
+    pas = 1.1 * longueur
+    while True:
+        _, choix = np.unique(np.c_[np.floor(m.x / pas), np.floor(m.y / pas)], axis=0, return_index=True)
+        if len(choix) <= 400:
+            break
+        pas *= 1.3
     noeuds = ch.aux_noeuds(m.x[choix], m.y[choix], ch.temps[k:k + 1])
-    ax.quiver(m.x[choix], m.y[choix], noeuds["vent_x"][0], noeuds["vent_y"][0], color="#c0392b", angles="xy",
-              scale_units="xy", scale=echelle * 2, width=.003,
-              label="vent imposé aux nœuds (échantillon, flèches 2 fois plus courtes)")
-    fig.colorbar(q, ax=ax, shrink=.8, label="vent aux points d'Open-Meteo (m/s)")
+    vn = np.hypot(noeuds["vent_x"][0], noeuds["vent_y"][0])
+    norme = Normalize(vmin=float(min(v.min(), vn.min())), vmax=float(max(v.max(), vn.max())) + 1e-6)
+    commun = dict(cmap="viridis", norm=norme, angles="xy", scale_units="xy", scale=echelle, width=.005,
+                  linewidth=.9)
+    q = ax.quiver(ch.x, ch.y, ch.vent_x[k], ch.vent_y[k], v, edgecolor="k", **commun)
+    ax.scatter(ch.x, ch.y, s=14, color="k", zorder=3)
+    ax.quiver(m.x[choix], m.y[choix], noeuds["vent_x"][0], noeuds["vent_y"][0], vn, edgecolor="#d62728", **commun)
+    fig.colorbar(q, ax=ax, shrink=.8, label="vent (m/s)")
+    ax.legend(handles=[Line2D([], [], marker="o", ls="", color="#9cc3e0", label="nœuds du maillage"),
+                       Line2D([], [], marker="o", ls="", color="k", label="points d'Open-Meteo"),
+                       Patch(facecolor="white", edgecolor="k", label="vent d'Open-Meteo (contour noir)"),
+                       Patch(facecolor="white", edgecolor="#d62728",
+                             label="vent imposé aux nœuds, échantillon (contour rouge)")],
+              loc="lower right", fontsize=8)
     ax.set_aspect("equal")
     ax.set_title(f"Vent d'Open-Meteo sur la zone, {ch.temps[k]:%d/%m/%Y %H:%M} UTC\n"
                  f"({len(ch.x)} points, grille de {f'{ch.pas_m / 1000:.1f}'.replace('.', ',')} km)", fontsize=10)
     ax.set_xlabel("x (m, Lambert-93)")
     ax.set_ylabel("y (m, Lambert-93)")
-    ax.legend(loc="lower right", fontsize=8, markerscale=10)
     fig.tight_layout()
     return fig
 
