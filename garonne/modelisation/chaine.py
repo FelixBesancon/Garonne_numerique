@@ -220,15 +220,27 @@ def calculer(maillage: exports.Export, forcages: exports.Export, mode: str = "es
 
 
 def bloc_atmosphere(meteo: dict | None) -> str:
-    """Mots-clés du vent et de la pression, comme Gironde XL (fichier texte, vent uniforme variable dans le temps)."""
+    """Mots-clés du vent et de la pression. Fichier texte (meteo.dat : vent uniforme variable dans le temps, comme
+    Gironde XL) ou fichier binaire (meteo.slf : vent et pression à chaque nœud, grille d'Open-Meteo)."""
     if not meteo:
         return ("/ Forcages atmospheriques : aucun (forcages faits sans vent)\n"
                 "WIND                        = NO\n"
                 "AIR PRESSURE                = NO")
-    return ("/ Forcages atmospheriques : vent et pression de Gironde XL, uniformes, au pas du bord (comme Gironde XL)\n"
-            f"ASCII ATMOSPHERIC DATA FILE = '{meteo.get('fichier', 'meteo.dat')}'\n"
-            "WIND                        = YES\n"
-            "OPTION FOR WIND             = 2\n"
+    source = "Open-Meteo" if meteo.get("source") == "Open-Meteo" else "Gironde XL"
+    if meteo.get("format") == "binaire":
+        fichier = (f"/ Forcages atmospheriques : vent et pression de {source}, variables sur la zone (grille), "
+                   "heure par heure\n"
+                   f"BINARY ATMOSPHERIC DATA FILE = '{meteo['fichier']}'\n"
+                   "BINARY ATMOSPHERIC DATA FILE FORMAT = 'SERAFIN '\n"
+                   "WIND                        = YES\n"
+                   "OPTION FOR WIND             = 3\n")
+    else:
+        fichier = (f"/ Forcages atmospheriques : vent et pression de {source}, uniformes, au pas du bord "
+                   "(comme Gironde XL)\n"
+                   f"ASCII ATMOSPHERIC DATA FILE = '{meteo.get('fichier', 'meteo.dat')}'\n"
+                   "WIND                        = YES\n"
+                   "OPTION FOR WIND             = 2\n")
+    return (fichier +
             "COEFFICIENT OF WIND INFLUENCE = 1.0\n"
             "COEFFICIENT OF WIND INFLUENCE VARYING WITH WIND SPEED = YES\n"
             "THRESHOLD DEPTH FOR WIND    = 1.\n"
@@ -313,13 +325,24 @@ def controler(res: Resultat) -> list[Controle]:
         liste.append(Controle("Vent et pression", OK, "sans vent (forçages faits sans vent)"))
     else:
         try:
-            lignes = [l.split() for l in res.forcages.chemin(meteo["fichier"]).read_text().splitlines()
-                      if l and l[0].isdigit()]
-            fin_h = float(lignes[-1][0]) / 3600
-            ok = fin_h >= r["duree_h"] - 1e-6
+            chemin = res.forcages.chemin(meteo["fichier"])
+            detail = ""
+            if meteo.get("format") == "binaire":
+                g = Selafin.ouvrir(chemin)
+                nb_pas, fin_h = len(g.temps), float(g.temps[-1]) / 3600
+                manque = {"WIND ALONG X", "WIND ALONG Y", "AIR PRESSURE"} - {v.strip() for v in g.variables}
+                ok = (fin_h >= r["duree_h"] - 1e-6 and not manque and g.npoin == int(res.maillage.manifeste["noeuds"]))
+                detail = (f" ; {g.npoin} nœuds" + (f" (le maillage en a {res.maillage.manifeste['noeuds']})"
+                                                     if g.npoin != int(res.maillage.manifeste["noeuds"]) else "")
+                          + (f" ; variables manquantes : {', '.join(sorted(manque))}" if manque else ""))
+            else:
+                lignes = [l.split() for l in chemin.read_text().splitlines() if l and l[0].isdigit()]
+                nb_pas, fin_h = len(lignes), float(lignes[-1][0]) / 3600
+                ok = fin_h >= r["duree_h"] - 1e-6
             liste.append(Controle("Vent et pression", OK if ok else BLOQUANT,
-                                  f"{meteo['fichier']} : {len(lignes)} pas, couvre {fin_h:.1f} h pour {r['duree_h']:g} h "
-                                  f"simulées ; vent jusqu'à {meteo.get('vent_max_ms', 0):.1f} m/s"))
+                                  f"{meteo['fichier']} ({meteo.get('source', 'Gironde XL')}) : {nb_pas} pas, couvre "
+                                  f"{fin_h:.1f} h pour {r['duree_h']:g} h simulées ; vent jusqu'à "
+                                  f"{meteo.get('vent_max_ms', 0):.1f} m/s" + detail))
         except Exception as erreur:
             liste.append(Controle("Vent et pression", BLOQUANT, f"{meteo.get('fichier')} illisible : {erreur}"))
     # Caractères du fichier de calcul (Lisos réécrit le fichier : on reste en ASCII)
@@ -397,7 +420,9 @@ def _lancer_sh(res: Resultat) -> str:
 def _readme_lisos(res: Resultat) -> str:
     z = res.maillage.manifeste["reglages"]["zone"]
     r = res.reglages
-    vent = " ; `meteo.dat` : vent et pression de Gironde XL" if res.forcages.manifeste.get("meteo") else " ; sans vent"
+    met = res.forcages.manifeste.get("meteo")
+    vent = (f" ; `{met['fichier']}` : vent et pression de {met.get('source', 'Gironde XL')}"
+            + (" (grille, variable sur la zone)" if met.get("format") == "binaire" else "") if met else " ; sans vent")
     return f"""# {z['nom']} : modèle TELEMAC-3D
 
 Dépôt généré par Garonne numérique (étape 5) le {datetime.now():%d/%m/%Y}, pour la plateforme Lisos.

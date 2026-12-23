@@ -55,6 +55,7 @@ ENTREES = {
     "gironde_xl_geometrie": "entrees/gironde_xl/geometrie",
     "gironde_xl_simulations": "entrees/gironde_xl/simulations",
     "shom": "entrees/shom",
+    "open_meteo": "entrees/open_meteo",      # vent et pression téléchargés (cache, étape 3)
 }
 FICHIER_GEOMETRIE_PARENT = "girxl_GC_MOR1808tm_93V5.slf"
 # La géométrie de Gironde XL et ses frontières ouvertes sont versionnées dans le dépôt (referentiels/gironde_xl/README.md)
@@ -92,7 +93,7 @@ def dossier_etape(etape: str) -> Path:
 
 
 def dossier_entree(nom: str) -> Path:
-    """Dossier d'une entrée (giros, gironde_xl_geometrie, gironde_xl_simulations, shom)."""
+    """Dossier d'une entrée (giros, gironde_xl_geometrie, gironde_xl_simulations, shom, open_meteo)."""
     if nom not in ENTREES:
         raise ValueError(f"Entrée inconnue : {nom!r} (attendu : {', '.join(ENTREES)})")
     return dossier_donnees() / ENTREES[nom]

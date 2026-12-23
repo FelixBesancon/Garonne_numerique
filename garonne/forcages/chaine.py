@@ -31,11 +31,13 @@ import pandas as pd
 from garonne import config, controles as ctl, exports
 from garonne.controles import ATTENTION, BLOQUANT, OK, Controle
 from garonne.forcages import conditions as cond_mod
+from garonne.forcages import open_meteo as om
 from garonne.forcages import parent as parent_mod
 from garonne.forcages import recalage as rec_mod
 from garonne.references import maregraphes
 from garonne.telemac import bord as bord_mod
 from garonne.telemac import frontieres as cli
+from garonne.telemac import selafin as slf_mod
 from garonne.telemac.selafin import Selafin
 
 ETAPE = "forcages"
@@ -63,6 +65,8 @@ class Maillage:
     fond: np.ndarray
     sections: list
     noms: list
+    ikle: np.ndarray | None = None      # triangles du maillage (pour meteo.slf)
+    ipobo: np.ndarray | None = None
 
     @property
     def axe_aval(self) -> np.ndarray:
@@ -104,7 +108,8 @@ def lire_maillage(export: exports.Export) -> Maillage:
     for k, (debut, fin, _) in enumerate(cli.frontieres_liquides(types)):
         sections.append([int(n) for n in noeuds[debut:fin + 1]])
         noms.append(infos[k]["nom"] if k < len(infos) else f"frontière {k + 1}")
-    return Maillage(export, export.manifeste["reglages"]["zone"], g.x, g.y, g.lire("BOTTOM", 0), sections, noms)
+    return Maillage(export, export.manifeste["reglages"]["zone"], g.x, g.y, g.lire("BOTTOM", 0), sections, noms,
+                    ikle=g.ikle, ipobo=g.ipobo)
 
 
 # ---------------------------------------------------------------- SHOM (avec cache)
@@ -145,8 +150,14 @@ class Resultat:
     plage: tuple | None = None                # plage lisible de Gironde XL, en heure réelle (après recalage)
     type_depart: str = "PM"                   # départ à une pleine mer (PM) ou à une basse mer (BM)
     objectif: str = "libre"                   # « tension » : forçages pour Tension d'amarres (verrous, OBJECTIFS)
-    vent: str = "gironde_xl"                  # « gironde_xl » ou « aucun » (VENTS)
-    meteo: pd.DataFrame | None = None         # vent et pression aux instants du bord, heure réelle (meteo_au_depart)
+    vent: str = "gironde_xl"                  # « open_meteo », « gironde_xl » ou « aucun » (VENTS)
+    meteo: pd.DataFrame | None = None         # vent et pression au centre de la zone, aux instants du bord, heure réelle
+    finesse_vent: str = om.FINESSE_DEFAUT     # Open-Meteo : un point ou une grille (open_meteo.FINESSES)
+    champ_meteo: om.Champ | None = None       # Open-Meteo : les points téléchargés (grille : meteo.slf)
+
+    @property
+    def meteo_grille(self) -> bool:
+        return self.champ_meteo is not None and self.champ_meteo.grille
 
     @property
     def etale_depart(self) -> str:
@@ -322,12 +333,16 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
              chauffe_h: float = CHAUFFE_H, mode: str = "extrema", maregraphe: str | None = None,
              ecarts_saisis: dict | None = None, observations=observations_shom, pas_min: int = PAS_BORD_MIN,
              methode_chauffe: str = "modele", preparation: Preparation | None = None,
-             corriger_forme: bool = True, objectif: str = "libre", vent: str = "gironde_xl") -> Resultat:
+             corriger_forme: bool = True, objectif: str = "libre", vent: str = "gironde_xl",
+             finesse_vent: str = om.FINESSE_DEFAUT, requete_meteo=None) -> Resultat:
     """Recalage, départ, conditions aux sections. Rien n'est écrit (sauf le cache SHOM).
 
     methode_chauffe : « modele » (chauffe sur les heures lisibles de Gironde XL) ou « recopiee » (ce qui manque
     avant le début du fichier est pris sur la marée recopiée 12 h 25 plus tôt). preparation : celle du formulaire,
-    pour ne pas relire le parent ni le SHOM."""
+    pour ne pas relire le parent ni le SHOM. vent : « open_meteo » (nos appels, au centre de la zone ou sur une grille,
+    finesse_vent), « gironde_xl » (le vent de la simulation, un point pour tout l'estuaire) ou « aucun »."""
+    if vent not in VENTS:
+        raise ValueError(f"Source du vent inconnue : {vent} ({', '.join(VENTS)})")
     if methode_chauffe not in METHODES_CHAUFFE:
         raise ValueError(f"Méthode de chauffe inconnue : {methode_chauffe} ({', '.join(METHODES_CHAUFFE)})")
     p = preparation or preparer(maillage_export, simulation, mode, maregraphe, ecarts_saisis, observations,
@@ -379,14 +394,19 @@ def calculer(maillage_export: exports.Export, simulation: parent_mod.Simulation,
     res = Resultat(m, simulation, rec, deform, c, debut_interet, fin, chauffe_h, z_parent, p.z_shom,
                    methode_chauffe=methode_chauffe, recopie=recopie, plage=(p.reel_min, p.reel_max),
                    poids_recopie=poids, deformation_recopiee=deform_b, type_depart=type_depart,
-                   objectif=objectif, vent=vent)
+                   objectif=objectif, vent=vent, finesse_vent=finesse_vent)
     if vent == "gironde_xl":
         res.meteo = meteo_au_depart(simulation, m, tau)
+    elif vent == "open_meteo":
+        res.champ_meteo = om.champ(m.x, m.y, m.centre, tau[0], tau[-1], finesse_vent, requete=requete_meteo)
+        res.meteo = res.champ_meteo.au_point(*m.centre, tau)
     res.controles = controler(res)
     return res
 
 
-VENTS = {"gironde_xl": "Vent et pression de Gironde XL", "aucun": "Sans vent"}
+VENTS = {"open_meteo": "Open-Meteo (nos appels, AROME)", "gironde_xl": "Gironde XL (un point pour tout l'estuaire)",
+         "aucun": "Sans vent"}
+VENT_DEFAUT = "open_meteo"
 VENT_ALERTE_MS = 20.0     # au-delà, tempête : vérifier le fichier de Gironde XL
 
 
@@ -419,16 +439,56 @@ def texte_meteo(res: "Resultat") -> str:
     pression = met.pression.to_numpy() / 100 if "pression" in met else np.full(len(met), 1013.0)
     temps = (met.index - met.index[0]).total_seconds().to_numpy()
     x, y = res.maillage.centre
-    lignes = [f"# Vent et pression de Gironde XL ({res.simulation.fichier_2d.name}) au centre de la zone "
+    source = (f"Open-Meteo ({om.LIBELLE_MODELE})" if res.vent == "open_meteo"
+              else f"Gironde XL ({res.simulation.fichier_2d.name})")
+    lignes = [f"# Vent et pression {slf_mod.ascii_telemac(source)} au centre de la zone "
               f"(x {x:.0f}, y {y:.0f}, Lambert-93), depart {met.index[0]:%d/%m/%Y %H:%M} UTC",
               "T WINDS WINDD PATM", "s m/s deg mbar"]
     lignes += [f"{t:.0f} {s:.3f} {d:.1f} {p:.2f}" for t, s, d, p in zip(temps, vitesse, direction, pression)]
     return "\n".join(lignes) + "\n"
 
 
+def instants_meteo_slf(res: "Resultat") -> pd.DatetimeIndex:
+    """Instants de meteo.slf : le départ, puis chaque heure ronde jusqu'à la fin (au moins une heure après)."""
+    heures = pd.date_range(res.depart.ceil("h"), res.fin.ceil("h") + pd.Timedelta(hours=1), freq="h")
+    return pd.DatetimeIndex([res.depart]).append(heures[heures > res.depart])
+
+
+def ecrire_meteo_slf(res: "Resultat", chemin: Path) -> Path:
+    """Fichier atmosphérique binaire de TELEMAC (« BINARY ATMOSPHERIC DATA FILE ») sur le maillage : vent selon X
+    et Y (axes Lambert-93, m/s) et pression de l'air (Pa) à chaque nœud, heure par heure, temps comptés depuis le
+    départ du calcul."""
+    m = res.maillage
+    tau = instants_meteo_slf(res)
+    vals = res.champ_meteo.aux_noeuds(m.x, m.y, tau)
+    return slf_mod.ecrire(chemin, m.x, m.y, m.ikle, [("WIND ALONG X", "M/S"), ("WIND ALONG Y", "M/S"),
+                                                    ("AIR PRESSURE", "PASCAL")],
+                          (tau - tau[0]).total_seconds().to_numpy(),
+                          lambda k: [vals["vent_x"][k], vals["vent_y"][k], vals["pression"][k]],
+                          titre=f"Vent et pression Open-Meteo {m.zone['id']}"[:72], ipobo=m.ipobo,
+                          date_origine=tau[0].to_pydatetime().replace(tzinfo=None))
+
+
 def controle_vent(res: "Resultat") -> Controle:
     if res.vent == "aucun":
         return Controle("Vent et pression", OK, "sans vent (choix du formulaire)")
+    if res.vent == "open_meteo":
+        vitesse, _ = vitesse_direction(res.meteo)
+        ch = res.champ_meteo
+        if ch.grille:
+            v = np.hypot(ch.vent_x, ch.vent_y)
+            elargie = ch.pas_m and ch.pas_m > om.FINESSES[ch.finesse][1] + 1
+            texte = (f"Open-Meteo, grille de {f'{ch.pas_m / 1000:.1f}'.replace('.', ',')} km"
+                     + (" (élargie : trop de points pour Open-Meteo)" if elargie else "")
+                     + f" ({len(ch.x)} points, fichier meteo.slf) : "
+                     f"jusqu'à {v.max():.1f} m/s sur la zone, {vitesse.max():.1f} m/s au centre ; pression de "
+                     f"{ch.pression.min() / 100:.0f} à {ch.pression.max() / 100:.0f} hPa")
+            vmax = v.max()
+        else:
+            texte = (f"Open-Meteo, au centre de la zone : jusqu'à {vitesse.max():.1f} m/s, pression de "
+                     f"{res.meteo.pression.min() / 100:.0f} à {res.meteo.pression.max() / 100:.0f} hPa")
+            vmax = vitesse.max()
+        return Controle("Vent et pression", ATTENTION if vmax > VENT_ALERTE_MS else OK, texte)
     if res.meteo is None:
         return Controle("Vent et pression", ATTENTION, "pas de vent dans le fichier 2D de Gironde XL : calcul sans vent")
     vitesse, _ = vitesse_direction(res.meteo)
@@ -683,6 +743,61 @@ def figure_debits(res: Resultat):
     return fig
 
 
+def figure_vent(res: Resultat):
+    """Vitesse du vent au centre de la zone pendant le calcul ; avec Open-Meteo, celle de Gironde XL en comparaison
+    (un seul point pour tout l'estuaire). None sans vent."""
+    if res.meteo is None:
+        return None
+    fig, ax = plt.subplots(figsize=(12, 3.6))
+    vitesse, _ = vitesse_direction(res.meteo)
+    libelle = ("Open-Meteo, centre de la zone (imposé)" if res.vent == "open_meteo" else "Gironde XL (imposé)")
+    ax.plot(res.meteo.index, vitesse, color="#1f6fb2", lw=2, label=libelle)
+    if res.vent == "open_meteo":
+        try:
+            gxl = meteo_au_depart(res.simulation, res.maillage, res.meteo.index)
+        except Exception:
+            gxl = None
+        if gxl is not None:
+            ax.plot(gxl.index, vitesse_direction(gxl)[0], color="#999", lw=1, ls="--",
+                    label="Gironde XL (un point pour tout l'estuaire), pour comparer")
+    if res.meteo_grille:
+        v = np.hypot(res.champ_meteo.vent_x, res.champ_meteo.vent_y)
+        ax.fill_between(res.champ_meteo.temps, v.min(axis=1), v.max(axis=1), color="#1f6fb2", alpha=.15,
+                        label="Open-Meteo, du plus faible au plus fort sur la zone")
+        ax.set_xlim(res.meteo.index[0], res.meteo.index[-1])
+    ax.axvspan(res.depart, res.debut_interet, color="#f6d7a7", alpha=.5, label="chauffe")
+    ax.set_ylabel("vent (m/s)")
+    ax.set_ylim(bottom=0)
+    ax.set_title("Vent pendant le calcul")
+    ax.grid(alpha=.3)
+    ax.legend(loc="upper left", fontsize=8)
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return fig
+
+
+def figure_carte_vent(res: Resultat):
+    """Grille d'Open-Meteo : les flèches du vent sur la zone, à l'heure du vent le plus fort au centre. None sinon."""
+    if not res.meteo_grille:
+        return None
+    ch, m = res.champ_meteo, res.maillage
+    dans = (ch.temps >= res.depart) & (ch.temps <= res.fin)
+    k = int(np.flatnonzero(dans)[np.argmax(np.hypot(ch.vent_x, ch.vent_y)[dans].mean(axis=1))]) if dans.any() else 0
+    fig, ax = plt.subplots(figsize=(7.5, 6.5))
+    ax.scatter(m.x, m.y, s=.3, color="#9cc3e0", label="nœuds du maillage")
+    v = np.hypot(ch.vent_x[k], ch.vent_y[k])
+    q = ax.quiver(ch.x, ch.y, ch.vent_x[k], ch.vent_y[k], v, cmap="viridis", angles="xy", width=.004)
+    fig.colorbar(q, ax=ax, shrink=.8, label="vent (m/s)")
+    ax.set_aspect("equal")
+    ax.set_title(f"Vent d'Open-Meteo sur la zone, {ch.temps[k]:%d/%m/%Y %H:%M} UTC\n"
+                 f"({len(ch.x)} points, grille de {f'{ch.pas_m / 1000:.1f}'.replace('.', ',')} km)", fontsize=10)
+    ax.set_xlabel("x (m, Lambert-93)")
+    ax.set_ylabel("y (m, Lambert-93)")
+    ax.legend(loc="lower right", fontsize=8, markerscale=10)
+    fig.tight_layout()
+    return fig
+
+
 def nom_export(res: Resultat) -> str:
     return f"{res.maillage.zone['id']}_{res.debut_interet:%Y%m%d}"
 
@@ -692,6 +807,7 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
         raise RuntimeError("Export refusé : un contrôle est bloquant.\n" + ctl.texte(res.controles))
     rec, c = res.recalage, res.conditions
     reglages = {"objectif": res.objectif, "vent": res.vent,
+                **({"finesse_vent": res.finesse_vent} if res.vent == "open_meteo" else {}),
                 "debut_interet": res.debut_interet.isoformat(), "duree_h": (res.fin - res.debut_interet).total_seconds() / 3600,
                 "chauffe_h": res.chauffe_h, "methode_chauffe": res.methode_chauffe, "recalage": rec.en_dict(),
                 "simulation_parent": {"debut": res.simulation.debut.isoformat(),
@@ -708,11 +824,19 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
                 "rapport": exports.RAPPORT}
     meteo = None
     if res.meteo is not None:
-        (d / "meteo.dat").write_text(texte_meteo(res), encoding="ascii")
-        fichiers["meteo"] = "meteo.dat"
         vitesse, _ = vitesse_direction(res.meteo)
-        meteo = dict(fichier="meteo.dat", source="Gironde XL", point_lambert93=[round(v) for v in res.maillage.centre],
-                     vent_max_ms=round(float(vitesse.max()), 2), pression="pression" in res.meteo)
+        if res.meteo_grille:
+            ecrire_meteo_slf(res, d / "meteo.slf")
+            ch = res.champ_meteo
+            meteo = dict(fichier="meteo.slf", format="binaire", **ch.en_dict(),
+                         vent_max_ms=round(float(np.hypot(ch.vent_x, ch.vent_y).max()), 2), pression=True)
+        else:
+            (d / "meteo.dat").write_text(texte_meteo(res), encoding="ascii")
+            meteo = dict(fichier="meteo.dat", format="texte",
+                         **(res.champ_meteo.en_dict() if res.champ_meteo is not None else {"source": "Gironde XL"}),
+                         point_lambert93=[round(v) for v in res.maillage.centre],
+                         vent_max_ms=round(float(vitesse.max()), 2), pression="pression" in res.meteo)
+        fichiers["meteo"] = meteo["fichier"]
     pd.DataFrame({**{f"vise_{k}": v for k, v in c.debit_vise.items()},
                   **{f"impose_{k}": v for k, v in c.debit_impose.items()}}).to_csv(d / "debits.csv", index_label="heure_utc")
     export.manifeste.update(
@@ -730,6 +854,11 @@ def exporter(res: Resultat, forcer: bool = False) -> Resultat:
     res.dossier = d
     print(f"Export : {d}")
     return res
+
+
+def _images_vent(res: Resultat) -> str:
+    return "".join(f'<p><img style="max-width:100%" src="data:image/png;base64,{_png(f)}"></p>'
+                   for f in (figure_vent(res), figure_carte_vent(res)) if f is not None)
 
 
 def _rapport(res: Resultat, export: exports.Export):
@@ -761,6 +890,6 @@ proche : la marée de Gironde XL est décalée et ses niveaux corrigés pour que
 et à la hauteur observées. La validation du modèle (niveaux simulés contre le SHOM) se fait ensuite dans
 <code>4_essai</code> puis <code>5_modelisation</code>.</div>
 <h2>Figures</h2><p><img style="max-width:100%" src="data:image/png;base64,{_png(figure_niveaux(res))}"></p>
-<p><img style="max-width:100%" src="data:image/png;base64,{_png(figure_debits(res))}"></p>
+<p><img style="max-width:100%" src="data:image/png;base64,{_png(figure_debits(res))}"></p>{_images_vent(res)}
 <footer>Garonne numérique, étape 3 (forçages), généré le {datetime.now():%d/%m/%Y %H:%M}</footer></body></html>"""
     export.rapport.write_text(page, encoding="utf-8")
