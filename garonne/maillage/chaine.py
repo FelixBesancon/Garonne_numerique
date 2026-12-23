@@ -212,6 +212,7 @@ class Resultat:
     chemin_parent: Path
     controles: list = field(default_factory=list)
     dossier: Path | None = None
+    interpolation: str = fond_mod.INTERPOLATION_DEFAUT
 
     @property
     def domaine(self) -> domaines.Domaine:
@@ -234,8 +235,9 @@ class Resultat:
 
 
 def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
-             chemin_parent: Path | None = None) -> Resultat:
-    """Maille le domaine, calcule le fond aux nœuds et les conditions aux limites. Rien n'est écrit."""
+             chemin_parent: Path | None = None, interpolation: str = fond_mod.INTERPOLATION_DEFAUT) -> Resultat:
+    """Maille le domaine, calcule le fond aux nœuds (interpolation : fond.INTERPOLATIONS) et les conditions aux
+    limites. Rien n'est écrit."""
     chemin_parent = Path(chemin_parent or geometrie_parent())
     fond = ap.fond
     champ = ap.champ(finesse)
@@ -245,8 +247,10 @@ def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
     m = triangulation.mailler(d.polygone, None, None, champ, ouvertes=codes)
 
     px, py, pc = _parent(str(chemin_parent))
+    tailles_noeuds = champ(m.x, m.y)
     f = fond_mod.fond_aux_noeuds(m.x, m.y, fond.x.to_numpy(), fond.y.to_numpy(), fond.z.to_numpy(),
-                                 px, py, pc, resolution_m=fond.attrs.get("resolution_m", 5.0))
+                                 px, py, pc, resolution_m=fond.attrs.get("resolution_m", 5.0),
+                                 interpolation=interpolation, tailles_noeuds=tailles_noeuds)
 
     contour = triangulation.contour_ordonne(m)
     tous = np.concatenate(contour)
@@ -262,14 +266,15 @@ def calculer(ap: Apercu, finesse: tailles.Finesse, prereglage: str = "standard",
     est = ap.estimation(finesse)
     est = tailles.Estimation(m.noeuds, est.surfaces_m2, est.pas_de_temps_s, est.pas_48h,
                              tailles.minutes_calcul(m.noeuds, finesse.couches, est.pas_48h))
-    resultat = Resultat(ap, finesse, prereglage, m, f, contour, types, frontieres, champ(m.x, m.y), est, chemin_parent)
+    resultat = Resultat(ap, finesse, prereglage, m, f, contour, types, frontieres, tailles_noeuds, est, chemin_parent,
+                        interpolation=interpolation)
     resultat.controles = controler(resultat)
     return resultat
 
 
 # ---------------------------------------------------------------- export
 def nom_export(resultat: Resultat) -> str:
-    return f"{resultat.domaine.zone.id}_{resultat.prereglage}"
+    return f"{resultat.domaine.zone.id}_{resultat.prereglage}_{fond_mod.INTERPOLATIONS[resultat.interpolation][0]}"
 
 
 def _geojson(resultat: Resultat) -> dict:
@@ -291,6 +296,7 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
     m, f, z = resultat.maillage, resultat.fond, resultat.domaine.zone
     parent = resultat.chemin_parent
     reglages = {"zone": z.en_dict(), "prereglage": resultat.prereglage, "finesse": resultat.finesse.en_dict(),
+                "interpolation_fond": resultat.interpolation,
                 "geometrie_parent": {"fichier": parent.name, "octets": parent.stat().st_size}}
     fond_id = resultat.apercu.fond_export.id
     methode = resultat.apercu.fond.attrs.get("methode")
@@ -312,7 +318,9 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
 
     est = resultat.estimation
     export.manifeste.update(
-        description=f"Maillage {z.nom}, préréglage {tailles.LIBELLES_PREREGLAGES.get(resultat.prereglage, resultat.prereglage)}",
+        description=(f"Maillage {z.nom}, préréglage "
+                     f"{tailles.LIBELLES_PREREGLAGES.get(resultat.prereglage, resultat.prereglage)}, fond interpolé : "
+                     f"{fond_mod.INTERPOLATIONS[resultat.interpolation][1].lower()}"),
         crs="EPSG:2154", reference_verticale="BOTTOM en cote IGN69 (TELEMAC) ; PROFONDEUR ZH positive vers le bas",
         noeuds=m.noeuds, triangles=m.triangles, aire_km2=resultat.domaine.aire_km2,
         couches_verticales=resultat.finesse.couches,
@@ -337,10 +345,12 @@ def exporter(resultat: Resultat, forcer: bool = False) -> Resultat:
 
 
 def lancer(fond_export: exports.Export, zone: domaines.Zone, prereglage: str = "standard",
-           finesse: tailles.Finesse | None = None, methode: str | None = None) -> Resultat:
+           finesse: tailles.Finesse | None = None, methode: str | None = None,
+           interpolation: str = fond_mod.INTERPOLATION_DEFAUT) -> Resultat:
     """Aperçu, maillage et export d'un coup (pour un script ou un test)."""
     finesse = finesse or tailles.prereglage(prereglage)
-    return exporter(calculer(apercu(fond_export, zone, methode=methode), finesse, prereglage))
+    return exporter(calculer(apercu(fond_export, zone, methode=methode), finesse, prereglage,
+                             interpolation=interpolation))
 
 
 def ouvrir(dossier: Path | str) -> dict:
