@@ -169,7 +169,12 @@ def _rester_dans_la_region(changement):
         changement["owner"].center = ramene
 
 
-def _carte(hauteur, zoom):
+# Vue de départ de la carte des zones : tout l'estuaire, de Royan à Bordeaux
+CENTRE_DEPART = (45.28, -0.85)
+ZOOM_DEPART = 9
+
+
+def _carte(hauteur, zoom, centre=None):
     """Une carte ipyleaflet avec les deux fonds (plan, photos aériennes) et le bouton des couches."""
     import ipywidgets as w
     from ipyleaflet import LayersControl, Map, TileLayer
@@ -178,7 +183,7 @@ def _carte(hauteur, zoom):
     # on les ajoute à l'envers pour afficher le premier de FONDS (le plan) au départ.
     fonds = [TileLayer(url=url, attribution=attribution, max_zoom=zmax, name=nom, base=True)
              for nom, (url, attribution, zmax) in reversed(FONDS.items())]
-    carte = Map(center=_latlon(419487.0, 6440170.0), zoom=zoom, basemap=fonds[0], scroll_wheel_zoom=True,
+    carte = Map(center=centre or _latlon(419487.0, 6440170.0), zoom=zoom, basemap=fonds[0], scroll_wheel_zoom=True,
                 min_zoom=ZOOM_MIN, layout=w.Layout(height=hauteur, width="100%"))
     carte.observe(_rester_dans_la_region, names="center")
     for fond in fonds[1:]:
@@ -195,7 +200,7 @@ class CarteZone:
         import ipywidgets as w
         from ipyleaflet import AwesomeIcon, DrawControl, Marker
         self.eau, self.on_zone, self.distance_mer = eau, on_zone, distance_mer
-        self.carte = _carte(hauteur, 12)
+        self.carte = _carte(hauteur, ZOOM_DEPART, CENTRE_DEPART)
         self.carte.add(_geojson(eau.simplify(30), {"color": "#555", "weight": 1, "fillColor": "#9cc3e6",
                                                     "fillOpacity": 0.25}, "Gironde XL (en eau)"))
         self._interne = False

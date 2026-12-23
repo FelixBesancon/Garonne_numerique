@@ -61,6 +61,8 @@ def ecrire(resultat, export: exports.Export) -> None:
         ("Souilles et quais", f"{fin.souilles:g} m"), ("Chenal", f"{fin.chenal:g} m"),
         ("Généraux et bancs", f"{fin.generaux:g} m"), ("Rives et zones non sondées", f"{fin.rives:g} m"),
         ("Progressivité", f"{fin.progressivite:g}"),
+        ("Interpolation du fond aux nœuds", f"{fond_mod.INTERPOLATIONS[resultat.interpolation][1]} : "
+                                            f"{fond_mod.INTERPOLATIONS[resultat.interpolation][2]}"),
         ("Modèle parent (rives, fond loin des sondages)", resultat.chemin_parent.name),
     ])
     images = "".join(f'<p><img style="max-width:100%" src="data:image/png;base64,{figures.en_png_base64(fig)}"></p>'

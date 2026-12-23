@@ -29,7 +29,7 @@ conditions aux limites.
                          ▼
  5. CONTRÔLES    controles.py     voyants vert / orange / rouge, AVANT l'export
                          ▼
- 6. EXPORT       chaine.py + rapport.py   ~/data/garonne_numerique/exports/2_maillage/<zone>_<préréglage>_<id>/
+ 6. EXPORT       chaine.py + rapport.py   ~/data/garonne_numerique/exports/2_maillage/<zone>_<préréglage>_<lin|moy|cub>_<id>/
 ```
 
 ### 1. Le domaine
@@ -120,7 +120,16 @@ horaire. Les deux nœuds au pied d'une section sont rangés avec la section.
 | interpolé | entre sondages, à moins de 60 m | 2 |
 | modèle parent | à plus de 60 m de tout sondage (rives, bancs non sondés) | 3 |
 
-Interpolation linéaire entre les carrés du fond (et les nœuds du modèle parent loin des sondages), puis
+Interpolation entre les carrés du fond (et les nœuds du modèle parent loin des sondages), selon la méthode
+choisie dans le formulaire :
+
+| Méthode | Nom de l'export | Principe |
+|---|---|---|
+| Linéaire (par défaut) | `_lin` | interpole entre les carrés voisins du nœud |
+| Moyenne locale | `_moy` | moyenne des carrés compris dans la maille du nœud (rayon = la moitié de la taille de maille visée) ; utile quand les mailles sont bien plus grandes que les carrés |
+| Cubique | `_cub` | surface plus lisse, mais peut créer des creux ou des bosses entre des lignes de sondage espacées : surtout pour comparer |
+
+La méthode est notée dans le rapport et le manifeste (`interpolation_fond`). Puis
 conversion de la profondeur ZH en cote IGN69 avec la table de Gironde XL
 (`garonne/references/verticales.py`). La distance au sondage le plus proche est gardée en chaque nœud :
 c'est l'indicateur de fiabilité du fond (`controle_fond.slf`, à ouvrir dans QGIS ou BlueKenue).
@@ -140,7 +149,7 @@ c'est l'indicateur de fiabilité du fond (`controle_fond.slf`, à ouvrir dans QG
 ## Ce que contient un export
 
 ```
-~/data/garonne_numerique/exports/2_maillage/<zone>_<préréglage>_<id>/
+~/data/garonne_numerique/exports/2_maillage/<zone>_<préréglage>_<lin|moy|cub>_<id>/
 ├── geometrie.slf        maillage et fond (BOTTOM, cote IGN69) : fichier de géométrie de TELEMAC
 ├── conditions.cli       rives 2 2 2, sections amont et aval 5 6 6 (cote et vitesses imposées)
 ├── controle_fond.slf    BOTTOM, PROFONDEUR ZH, DIST SONDAGE, ORIGINE FOND, TAILLE CIBLE
