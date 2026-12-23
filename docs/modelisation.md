@@ -50,7 +50,7 @@ manifestes :
 | `PRESCRIBED ELEVATIONS`, `OPTION FOR LIQUID BOUNDARIES` | une valeur par section ouverte |
 | `FRICTION COEFFICIENT FOR THE BOTTOM` | ks en mm (7 mm par défaut, comme v3.1 ; Gironde XL : ks par zones, de 0,01 à 73 mm) |
 | `CORIOLIS COEFFICIENT` | 2 Ω sin(latitude) au centre de la zone |
-| `WIND`, `AIR PRESSURE`, `ASCII ATMOSPHERIC DATA FILE` | si les forçages ont un `meteo.dat` : vent et pression de Gironde XL, mêmes réglages que Gironde XL ; sinon sans vent |
+| `WIND`, `AIR PRESSURE`, `ASCII ATMOSPHERIC DATA FILE` ou `BINARY ATMOSPHERIC DATA FILE` | `meteo.dat` (un point, Open-Meteo ou Gironde XL) : mêmes réglages que Gironde XL ; `meteo.slf` (grille Open-Meteo) : fichier binaire, `OPTION FOR WIND = 3` ; sinon sans vent |
 
 Le fichier est écrit **sans accents** : Lisos le relit, et TELEMAC n'aime pas les caractères spéciaux.
 
@@ -96,7 +96,7 @@ résultats (`r2d_…`, `r3d_…`) sont ceux listés dans `.lisos.toml`.
 
 ## Limites
 
-- Hydrodynamique seule : pas de sédiments (GAIA), de qualité d'eau (WAQTEL) ni de vent.
+- Hydrodynamique seule : pas de sédiments (GAIA) ni de qualité d'eau (WAQTEL).
 - Le navire à quai (pression sous la coque, version non hydrostatique) viendra avec l'étape 6.
 
 Félix Besançon

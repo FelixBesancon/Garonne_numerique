@@ -183,21 +183,52 @@ Méthode du modèle Ambès v3.1, rendue générique :
 
 ## Vent et pression
 
-Gironde XL est forcé par le vent et la pression d'**un seul point Open-Meteo** (-0,8° E, 45,4° N), pour tout
-l'estuaire : son fichier 2D contient donc un vent uniforme (`WIND ALONG X`, `WIND ALONG Y`, `AIR PRESSURE`,
-cette dernière en hPa malgré l'unité annoncée). La case « Vent et pression de Gironde XL » (cochée par
-défaut) reprend ces valeurs au centre de la zone et écrit `meteo.dat`, au même format que le fichier de
-Gironde XL : temps (s depuis le départ), vitesse (m/s), direction d'où vient le vent (degrés, 0 = du nord),
-pression (mbar).
+Le formulaire propose trois sources (menu « Source ») :
+
+| Source | Ce qu'on obtient | Fichier |
+|---|---|---|
+| **Open-Meteo** (par défaut) | nos propres appels à Open-Meteo, modèle AROME HD de Météo-France (mailles d'environ 1,5 km) | `meteo.dat` (un point) ou `meteo.slf` (grille) |
+| **Gironde XL** | le vent de la simulation : un seul point Open-Meteo (-0,8° E, 45,4° N) pour tout l'estuaire | `meteo.dat` |
+| **Sans vent** | ni vent ni pression | aucun |
+
+**Open-Meteo, la finesse** (curseur visible seulement avec cette source) :
+
+- **1 point** : le vent est pris au centre de la zone et reste uniforme, comme dans Gironde XL, mais sur place
+  et non à une vingtaine de kilomètres. Même fichier `meteo.dat` que Gironde XL, mêmes réglages de TELEMAC.
+- **grille 2,5 km** ou **grille 1,5 km** : des points tous les 2,5 ou 1,5 km sur le domaine (une maille de
+  marge, sans les points loin de tout nœud), interpolés sur les nœuds du maillage, heure par heure, dans
+  `meteo.slf` (`WIND ALONG X`, `WIND ALONG Y` en m/s selon les axes Lambert-93, `AIR PRESSURE` en Pa). Sur un
+  tronçon de quelques kilomètres, la grille ne compte qu'une dizaine de points et le vent y varie peu : elle sert
+  surtout à l'estuaire complet.
+
+Détails :
+
+- Open-Meteo compte **un appel par point** (600 par minute, 10 000 par jour). Au-delà de 2 500 points, la
+  grille est élargie de 25 % en 25 % ; le formulaire et le contrôle le disent. Pour l'estuaire complet, cela
+  donne une grille d'environ 3 km et quelques minutes de téléchargement.
+- Les dates passées viennent de l'archive des prévisions d'Open-Meteo (AROME HD depuis le 13/11/2022), les
+  dates récentes de l'API des prévisions. Une variable absente d'AROME HD (la pression, souvent) est reprise du
+  mélange Météo-France d'Open-Meteo.
+- Open-Meteo donne la direction d'où vient le vent par rapport au **nord géographique** ; elle est remise
+  selon le nord du quadrillage Lambert-93 (écart d'environ 2,5° à Bordeaux).
+- Les téléchargements sont gardés dans `~/data/garonne_numerique/entrees/open_meteo/` : une relance sur la même
+  période ne retélécharge rien. Si Open-Meteo est injoignable, le message propose la source « Gironde XL ».
+- Le rapport montre le vent au centre de la zone pendant le calcul, celui de Gironde XL en pointillé pour
+  comparer, et, avec une grille, une carte des flèches de vent à l'heure du vent le plus fort.
 
 Le vent est pris **à l'heure réelle** : le recalage décale la marée de Gironde XL pour coller au SHOM, pas la
-météo. Avant le début du fichier de Gironde XL (chauffe sur la marée recopiée), la première valeur est
-gardée. Aux étapes 4 et 5, le fichier de calcul active alors le vent comme Gironde XL (`WIND = YES`,
-`OPTION FOR WIND = 2`, coefficient variable avec la vitesse, `AIR PRESSURE = YES`) et les résultats 2D
-contiennent le vent et la pression (`X`, `Y`, `P`), utiles pour les efforts de vent dans Tension d'amarres.
+météo. Avec Gironde XL, avant le début de son fichier (chauffe sur la marée recopiée), la première valeur est
+gardée.
 
-Un vent variable d'un point à l'autre (grille Open-Meteo, fichier atmosphérique binaire) n'aurait de sens que
-pour l'estuaire complet : il n'est pas fait.
+**Aux étapes 4 et 5**, le fichier de calcul active le vent :
+
+- avec `meteo.dat` : comme Gironde XL (`ASCII ATMOSPHERIC DATA FILE`, `OPTION FOR WIND = 2`) ;
+- avec `meteo.slf` : `BINARY ATMOSPHERIC DATA FILE`, format `SERAFIN`, `OPTION FOR WIND = 3`. **À valider** par
+  un premier essai sur le hub : le contrôle « Mots-clés (dictionnaire TELEMAC) » vérifie les noms, l'essai
+  vérifie que TELEMAC lit bien le fichier.
+
+Dans les deux cas : coefficient variable avec la vitesse, `AIR PRESSURE = YES`, et les résultats 2D contiennent
+le vent et la pression (`X`, `Y`, `P`), utiles pour les efforts de vent dans Tension d'amarres.
 
 ## Ce que contient un export
 
@@ -222,8 +253,7 @@ Les écarts restants viennent des écarts SHOM mesurés à nouveau (et non recop
 
 - **Une seule simulation** de Gironde XL par forçage : une période qui chevauche deux simulations n'est
   pas encore recollée (choisir la simulation qui commence la veille ; 67 h utilisables).
-- **Pas encore de vent ni de pression** : comme le modèle Ambès v3.1. Le fichier 2D de Gironde XL
-  contient le vent : à brancher après vérification du format attendu par TELEMAC v8p2.
+- **Vent en grille (`meteo.slf`)** : mots-clés de TELEMAC à confirmer par un premier essai sur le hub.
 - Le recalage suppose des écarts **réguliers** d'une marée à l'autre (vérifier le tableau des extrema) ;
   il est fait à un seul marégraphe, appliqué aux deux sections.
 
