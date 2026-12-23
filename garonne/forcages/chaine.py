@@ -448,6 +448,11 @@ def texte_meteo(res: "Resultat") -> str:
     return "\n".join(lignes) + "\n"
 
 
+# Noms que TELEMAC cherche dans un « BINARY ATMOSPHERIC DATA FILE » (pas ceux de ses résultats, WIND ALONG X…)
+VARIABLES_METEO_SLF = [("WIND VELOCITY U", "M/S"), ("WIND VELOCITY V", "M/S"), ("SURFACE PRESSURE", "PASCAL"),
+                       ("AIR TEMPERATURE", "DEGREES C")]
+
+
 def instants_meteo_slf(res: "Resultat") -> pd.DatetimeIndex:
     """Instants de meteo.slf : le départ, puis chaque heure ronde jusqu'à la fin (au moins une heure après)."""
     heures = pd.date_range(res.depart.ceil("h"), res.fin.ceil("h") + pd.Timedelta(hours=1), freq="h")
@@ -456,15 +461,14 @@ def instants_meteo_slf(res: "Resultat") -> pd.DatetimeIndex:
 
 def ecrire_meteo_slf(res: "Resultat", chemin: Path) -> Path:
     """Fichier atmosphérique binaire de TELEMAC (« BINARY ATMOSPHERIC DATA FILE ») sur le maillage : vent selon X
-    et Y (axes Lambert-93, m/s) et pression de l'air (Pa) à chaque nœud, heure par heure, temps comptés depuis le
-    départ du calcul."""
+    et Y (axes Lambert-93, m/s), pression de l'air (Pa) et température (°C) à chaque nœud, heure par heure, temps
+    comptés depuis le départ du calcul (VARIABLES_METEO_SLF)."""
     m = res.maillage
     tau = instants_meteo_slf(res)
     vals = res.champ_meteo.aux_noeuds(m.x, m.y, tau)
-    return slf_mod.ecrire(chemin, m.x, m.y, m.ikle, [("WIND ALONG X", "M/S"), ("WIND ALONG Y", "M/S"),
-                                                    ("AIR PRESSURE", "PASCAL")],
+    return slf_mod.ecrire(chemin, m.x, m.y, m.ikle, VARIABLES_METEO_SLF,
                           (tau - tau[0]).total_seconds().to_numpy(),
-                          lambda k: [vals["vent_x"][k], vals["vent_y"][k], vals["pression"][k]],
+                          lambda k: [vals["vent_x"][k], vals["vent_y"][k], vals["pression"][k], vals["temperature"][k]],
                           titre=f"Vent et pression Open-Meteo {m.zone['id']}"[:72], ipobo=m.ipobo,
                           date_origine=tau[0].to_pydatetime().replace(tzinfo=None))
 
@@ -786,8 +790,18 @@ def figure_carte_vent(res: Resultat):
     fig, ax = plt.subplots(figsize=(7.5, 6.5))
     ax.scatter(m.x, m.y, s=.3, color="#9cc3e0", label="nœuds du maillage")
     v = np.hypot(ch.vent_x[k], ch.vent_y[k])
-    q = ax.quiver(ch.x, ch.y, ch.vent_x[k], ch.vent_y[k], v, cmap="viridis", angles="xy", width=.004)
-    fig.colorbar(q, ax=ax, shrink=.8, label="vent (m/s)")
+    etendue = max(np.ptp(np.r_[ch.x, m.x]), np.ptp(np.r_[ch.y, m.y])) or 1.0
+    echelle = max(float(v.max()), 0.1) / (etendue / 8)        # le vent le plus fort : 1/8 de la carte
+    q = ax.quiver(ch.x, ch.y, ch.vent_x[k], ch.vent_y[k], v, cmap="viridis", angles="xy", scale_units="xy",
+                  scale=echelle, width=.004, label="points d'Open-Meteo")
+    # le vent réellement imposé : un échantillon de nœuds, sur une grille d'environ 10 × 10 cases
+    pas = max(np.ptp(m.x), np.ptp(m.y)) / 10 or 1.0
+    _, choix = np.unique(np.c_[np.floor(m.x / pas), np.floor(m.y / pas)], axis=0, return_index=True)
+    noeuds = ch.aux_noeuds(m.x[choix], m.y[choix], ch.temps[k:k + 1])
+    ax.quiver(m.x[choix], m.y[choix], noeuds["vent_x"][0], noeuds["vent_y"][0], color="#c0392b", angles="xy",
+              scale_units="xy", scale=echelle * 2, width=.003,
+              label="vent imposé aux nœuds (échantillon, flèches 2 fois plus courtes)")
+    fig.colorbar(q, ax=ax, shrink=.8, label="vent aux points d'Open-Meteo (m/s)")
     ax.set_aspect("equal")
     ax.set_title(f"Vent d'Open-Meteo sur la zone, {ch.temps[k]:%d/%m/%Y %H:%M} UTC\n"
                  f"({len(ch.x)} points, grille de {f'{ch.pas_m / 1000:.1f}'.replace('.', ',')} km)", fontsize=10)

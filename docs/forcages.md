@@ -197,7 +197,7 @@ Le formulaire propose trois sources (menu « Source ») :
   et non à une vingtaine de kilomètres. Même fichier `meteo.dat` que Gironde XL, mêmes réglages de TELEMAC.
 - **grille 2,5 km** (par défaut) ou **grille 1,5 km** : des points tous les 2,5 ou 1,5 km sur le domaine (une maille de
   marge, sans les points loin de tout nœud), interpolés sur les nœuds du maillage, heure par heure, dans
-  `meteo.slf` (`WIND ALONG X`, `WIND ALONG Y` en m/s selon les axes Lambert-93, `AIR PRESSURE` en Pa). Sur un
+  `meteo.slf` (`WIND VELOCITY U`, `WIND VELOCITY V` en m/s selon les axes Lambert-93, `SURFACE PRESSURE` en Pa, `AIR TEMPERATURE` en °C : les noms que TELEMAC cherche dans un fichier atmosphérique binaire). Sur un
   tronçon de quelques kilomètres, la grille ne compte qu'une dizaine de points : le téléchargement est
   immédiat, et le vent varie un peu d'une rive à l'autre.
 
@@ -223,9 +223,9 @@ gardée.
 **Aux étapes 4 et 5**, le fichier de calcul active le vent :
 
 - avec `meteo.dat` : comme Gironde XL (`ASCII ATMOSPHERIC DATA FILE`, `OPTION FOR WIND = 2`) ;
-- avec `meteo.slf` : `BINARY ATMOSPHERIC DATA FILE`, format `SERAFIN`, `OPTION FOR WIND = 3`. **À valider** par
-  un premier essai sur le hub : le contrôle « Mots-clés (dictionnaire TELEMAC) » vérifie les noms, l'essai
-  vérifie que TELEMAC lit bien le fichier.
+- avec `meteo.slf` : `BINARY ATMOSPHERIC DATA FILE`, format `SERAFIN`, `OPTION FOR WIND = 3`. Mots-clés
+  reconnus par le dictionnaire du hub (23/12/2026) ; un premier essai a montré que TELEMAC cherche les
+  variables `WIND VELOCITY U`, `WIND VELOCITY V`, `SURFACE PRESSURE` (et non les noms de ses résultats).
 
 Dans les deux cas : coefficient variable avec la vitesse, `AIR PRESSURE = YES`, et les résultats 2D contiennent
 le vent et la pression (`X`, `Y`, `P`), utiles pour les efforts de vent dans Tension d'amarres.

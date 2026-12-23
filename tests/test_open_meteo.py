@@ -105,15 +105,18 @@ def test_grille_vers_meteo_slf_et_modele(base):
     res = fch.calculer(m, sim, tf.JOUR + pd.Timedelta(hours=20), duree_h=24, observations=_obs,
                        vent="open_meteo", finesse_vent="grille_1500", requete_meteo=FauxOpenMeteo())
     assert res.meteo_grille and len(res.champ_meteo.x) > 1
-    assert fch.figure_vent(res) is not None and fch.figure_carte_vent(res) is not None
+    assert fch.figure_vent(res) is not None
+    fch.figure_carte_vent(res).savefig(base[0].dossier.parent / "carte_vent.png", dpi=70)
     fch.exporter(res)
     g = Selafin.ouvrir(res.dossier / "meteo.slf")
-    assert [v.strip() for v in g.variables] == ["WIND ALONG X", "WIND ALONG Y", "AIR PRESSURE"]
+    assert [v.strip() for v in g.variables] == ["WIND VELOCITY U", "WIND VELOCITY V", "SURFACE PRESSURE",
+                                                "AIR TEMPERATURE"]
     assert g.npoin == len(res.maillage.x) and g.temps[0] == 0
     assert g.temps[-1] / 3600 >= (res.fin - res.depart).total_seconds() / 3600
-    vx = g.lire("WIND ALONG X", 0)
+    vx = g.lire("WIND VELOCITY U", 0)
     assert vx.max() - vx.min() > 0.1 and (vx > 0).all()                 # le vent varie d'ouest en est
-    assert np.allclose(g.lire("AIR PRESSURE", 0), 101200.0)
+    assert np.allclose(g.lire("SURFACE PRESSURE", 0), 101200.0)
+    assert np.allclose(g.lire("AIR TEMPERATURE", 0), om.TEMPERATURE_DEFAUT_C)
     f = exports.ouvrir(res.dossier)
     assert f.manifeste["meteo"]["format"] == "binaire"
     modele = mod.calculer(m, f, "essai", duree_h=9)
