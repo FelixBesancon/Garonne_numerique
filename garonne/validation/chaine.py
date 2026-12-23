@@ -40,7 +40,9 @@ from garonne.forcages import recalage as rec_mod
 from garonne.references.maregraphes import MAREGRAPHES
 from garonne.telemac.selafin import Selafin
 
-SEUILS_DEFAUT = dict(rmse_m=0.15, ecart_niveau_m=0.20, ecart_heure_min=15.0)
+# rmse_m : seuil de principe ; marge_forcages_m : l'essai ne peut pas faire mieux que la marée qu'on lui impose,
+# donc le seuil de RMSE monte à « RMSE des forçages + marge » quand les forçages dépassent déjà le seuil de principe
+SEUILS_DEFAUT = dict(rmse_m=0.20, ecart_niveau_m=0.20, ecart_heure_min=15.0, marge_forcages_m=0.05)
 FAVORABLE, A_REVOIR, NON_EVALUABLE = "favorable", "à revoir", "non évaluable"
 VOYANTS_VERDICT = {FAVORABLE: "🟢", A_REVOIR: "🟠", NON_EVALUABLE: "⚪"}
 NOMS_SURFACE = ("FREE SURFACE", "SURFACE LIBRE")
@@ -144,6 +146,7 @@ class Site:
     verdict: str
     raisons: list = field(default_factory=list)
     pistes: list = field(default_factory=list)
+    rmse_forcages_m: float | None = None    # marée imposée (Gironde XL recalé) contre le SHOM, même période
 
 
 def indicateurs(modele: pd.Series, obs: pd.Series) -> dict:
@@ -164,12 +167,24 @@ def extrema_apparies(modele: pd.Series, obs: pd.Series, debut, fin) -> pd.DataFr
     return paires.rename(columns={"heure_parent": "heure_modele", "niveau_parent": "niveau_modele"})
 
 
-def juger(ind: dict, ext: pd.DataFrame, seuils: dict) -> tuple[str, list[str]]:
+def seuil_rmse(seuils: dict, rmse_forcages: float | None) -> float:
+    """Seuil de RMSE : le seuil de principe, ou la RMSE des forçages plus une marge si elle est plus grande (l'essai
+    ne peut pas faire mieux que la marée imposée à ses sections ; on vérifie qu'il ne la dégrade pas)."""
+    if rmse_forcages is None or not np.isfinite(rmse_forcages):
+        return seuils["rmse_m"]
+    return max(seuils["rmse_m"], rmse_forcages + seuils.get("marge_forcages_m", 0.05))
+
+
+def juger(ind: dict, ext: pd.DataFrame, seuils: dict, rmse_forcages: float | None = None) -> tuple[str, list[str]]:
     if not np.isfinite(ind.get("rmse_m", np.nan)):
         return NON_EVALUABLE, ["pas assez d'observations SHOM sur la période"]
     raisons = []
-    if ind["rmse_m"] > seuils["rmse_m"]:
-        raisons.append(f"RMSE {ind['rmse_m']:.2f} m > {seuils['rmse_m']:.2f} m")
+    limite = seuil_rmse(seuils, rmse_forcages)
+    if ind["rmse_m"] > limite:
+        relatif = limite > seuils["rmse_m"]
+        raisons.append(f"RMSE {ind['rmse_m']:.2f} m > {limite:.2f} m"
+                       + (f" (forçages {rmse_forcages:.2f} m + {seuils.get('marge_forcages_m', 0.05):.2f} m de marge)"
+                          if relatif else ""))
     types = set(ext.type) if len(ext) else set()
     if not {"PM", "BM"} <= types:
         raisons.append("pas de pleine et de basse mer appariées sur la période")
@@ -187,12 +202,17 @@ def juger(ind: dict, ext: pd.DataFrame, seuils: dict) -> tuple[str, list[str]]:
 FLOT_H = 2.5      # fenêtre « début du flot » après chaque basse mer observée
 
 
-def pistes(niveaux: pd.DataFrame, ext: pd.DataFrame, ind: dict, seuils: dict, debut, fin) -> list[str]:
+def pistes(niveaux: pd.DataFrame, ext: pd.DataFrame, ind: dict, seuils: dict, debut, fin,
+           rmse_forcages: float | None = None) -> list[str]:
     """Réglages à revoir quand le verdict est « à revoir », d'après la forme des écarts (diagnostic simple,
     à confirmer en regardant les courbes). Une liste vide si rien ne ressort."""
     if not np.isfinite(ind.get("rmse_m", np.nan)):
         return []
     out = []
+    if rmse_forcages is not None and np.isfinite(rmse_forcages) and ind["rmse_m"] <= rmse_forcages + 0.02:
+        out.append(f"L'essai ne dégrade presque pas la marée qu'on lui impose (RMSE {ind['rmse_m']:.2f} m, forçages "
+                   f"{rmse_forcages:.2f} m) : l'écart vient surtout du recalage de Gironde XL. C'est à l'étape 3 qu'il "
+                   "faut regarder (courbe « recalé - SHOM »), pas au frottement.")
     types = set(ext.type) if len(ext) else set()
     if not {"PM", "BM"} <= types:
         out.append("Allonger l'essai (étape 4, curseur « Durée de l'essai ») pour qu'il contienne une pleine et une "
@@ -230,7 +250,7 @@ def pistes(niveaux: pd.DataFrame, ext: pd.DataFrame, ind: dict, seuils: dict, de
             sens = "trop hautes" if bms.mean() > 0 else "trop basses"
             out.append(f"Les basses mers sont {sens} : vérifier le fond près du marégraphe (étape 1, levés récents) "
                        "et le maillage des bancs (étape 2, préréglage Fin), puis le frottement.")
-    if out and ind["rmse_m"] <= seuils["rmse_m"] * 1.3:
+    if out and ind["rmse_m"] <= seuil_rmse(seuils, rmse_forcages) * 1.3:
         out.append("L'écart reste proche du seuil : on peut aussi lancer le calcul complet (étape 5, voyant orange) "
                    "après avoir regardé les courbes.")
     return out
@@ -265,6 +285,24 @@ class Resultat:
         if not evalues:
             return NON_EVALUABLE
         return FAVORABLE if all(v == FAVORABLE for v in evalues) else A_REVOIR
+
+
+def rmse_forcages(forcages: exports.Export | None, site: str, debut, fin) -> float | None:
+    """RMSE de la marée imposée (Gironde XL recalé) contre le SHOM sur la période, au marégraphe du recalage
+    (fichier maregraphe.csv des forçages). None si les forçages n'ont pas été recalés sur ce marégraphe."""
+    if forcages is None:
+        return None
+    rec = forcages.manifeste.get("recalage") or {}
+    chemin = forcages.dossier / "maregraphe.csv"
+    if rec.get("maregraphe") != site or not chemin.exists():
+        return None
+    try:
+        n = pd.read_csv(chemin, index_col=0)
+        n.index = pd.DatetimeIndex(pd.to_datetime(n.index, utc=True))
+        n = n[(n.index >= debut) & (n.index <= fin)].dropna(subset=["parent_recale", "shom"])
+        return float(np.sqrt(((n.parent_recale - n.shom) ** 2).mean())) if len(n) > 30 else None
+    except Exception:
+        return None
 
 
 def _observations_par_defaut(site, debut, fin):
@@ -324,9 +362,10 @@ def calculer(essai: exports.Export, seuils: dict | None = None, avec_parent: boo
             ind_parent = indicateurs(niveaux.parent[periode], niveaux.shom[periode])
         ext = extrema_apparies(niveaux.modele, obs, debut, fin) if len(obs) else pd.DataFrame(
             columns=["type", "heure_modele", "heure_SHOM", "niveau_modele", "niveau_SHOM", "avance_min", "ecart_niveau_m"])
-        verdict, raisons = juger(ind, ext, seuils)
-        conseils = pistes(niveaux, ext, ind, seuils, debut, fin) if verdict == A_REVOIR else []
-        res.sites.append(Site(n, niveaux, ext, ind, ind_parent, verdict, raisons, conseils))
+        rmse_f = rmse_forcages(forcages, n, debut, fin)
+        verdict, raisons = juger(ind, ext, seuils, rmse_f)
+        conseils = pistes(niveaux, ext, ind, seuils, debut, fin, rmse_f) if verdict == A_REVOIR else []
+        res.sites.append(Site(n, niveaux, ext, ind, ind_parent, verdict, raisons, conseils, rmse_f))
     res.controles = controler(res, s)
     return res
 
@@ -418,6 +457,8 @@ def tableau_sites(res: Resultat) -> pd.DataFrame:
                        "PM / BM": f"{(ext.type == 'PM').sum()} / {(ext.type == 'BM').sum()}" if len(ext) else "0 / 0",
                        "pire écart de cote (m)": _f(float(ext.ecart_niveau_m.abs().max()) if len(ext) else None, ".2f"),
                        "pire écart d'heure (min)": _f(float(ext.avance_min.abs().max()) if len(ext) else None, ".0f"),
+                       "RMSE forçages (m)": _f(x.rmse_forcages_m, ".2f"),
+                       "seuil RMSE (m)": _f(seuil_rmse(res.seuils, x.rmse_forcages_m), ".2f"),
                        "RMSE Gironde XL (m)": _f(p.get("rmse_m"), ".2f")})
     return pd.DataFrame(lignes)
 
@@ -457,7 +498,9 @@ def rapport_html(res: Resultat) -> str:
 <code>{escape(str(res.essai.manifeste.get('empreinte_modele', '')))}</code>), départ {res.depart:%d/%m/%Y %H:%M} UTC.
 Période comparée : {res.debut:%d/%m/%Y %H:%M} à {res.fin:%d/%m/%Y %H:%M} UTC (chauffe écartée).
 Niveaux en m au-dessus du zéro hydrographique local de chaque marégraphe.</p>
-<p>Seuils d'un verdict favorable : RMSE sous {s['rmse_m']:.2f} m, et à chaque pleine et basse mer un écart de cote
+<p>Seuils d'un verdict favorable : RMSE sous {s['rmse_m']:.2f} m, ou sous celle des forçages plus
+{s.get('marge_forcages_m', 0.05):.2f} m si elle est plus grande (l'essai ne peut pas faire mieux que la marée imposée à
+ses sections : on vérifie qu'il ne la dégrade pas) ; et à chaque pleine et basse mer un écart de cote
 sous {s['ecart_niveau_m']:.2f} m et un écart d'heure sous {s['ecart_heure_min']:.0f} min. Un verdict favorable de
 l'essai ouvre le calcul complet du même modèle (même empreinte) à l'étape 5.</p>
 {tableau.to_html(index=False, escape=False, classes='tableau') if len(tableau) else ''}

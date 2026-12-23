@@ -163,3 +163,17 @@ def test_pistes_retard_du_flot():
     p = val.pistes(niveaux, ext, ind, val.SEUILS_DEFAUT, t[0], t[-1])
     assert any("début du flot" in x and "ks 3 mm" in x for x in p), p
     assert not any("trop haut" in x or "trop bas" in x for x in p)
+
+
+def test_seuil_relatif_aux_forcages():
+    """L'essai ne peut pas faire mieux que la marée imposée : le seuil de RMSE suit les forçages plus une marge."""
+    S = val.SEUILS_DEFAUT
+    assert S["rmse_m"] == 0.20
+    assert val.seuil_rmse(S, None) == 0.20 and val.seuil_rmse(S, 0.10) == 0.20
+    assert val.seuil_rmse(S, 0.22) == pytest.approx(0.27)
+    ext = pd.DataFrame({"type": ["PM", "BM"], "ecart_niveau_m": [0.05, -0.07], "avance_min": [3, -4]})
+    ind = dict(rmse_m=0.24, biais_m=-0.05)
+    assert val.juger(ind, ext, S)[0] == val.A_REVOIR
+    assert val.juger(ind, ext, S, rmse_forcages=0.22)[0] == val.FAVORABLE
+    verdict, raisons = val.juger(dict(rmse_m=0.30, biais_m=0.0), ext, S, rmse_forcages=0.22)
+    assert verdict == val.A_REVOIR and "forçages 0.22" in raisons[0]
