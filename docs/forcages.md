@@ -195,11 +195,11 @@ Le formulaire propose trois sources (menu « Source ») :
 
 - **1 point** : le vent est pris au centre de la zone et reste uniforme, comme dans Gironde XL, mais sur place
   et non à une vingtaine de kilomètres. Même fichier `meteo.dat` que Gironde XL, mêmes réglages de TELEMAC.
-- **grille 2,5 km** ou **grille 1,5 km** : des points tous les 2,5 ou 1,5 km sur le domaine (une maille de
+- **grille 2,5 km** (par défaut) ou **grille 1,5 km** : des points tous les 2,5 ou 1,5 km sur le domaine (une maille de
   marge, sans les points loin de tout nœud), interpolés sur les nœuds du maillage, heure par heure, dans
   `meteo.slf` (`WIND ALONG X`, `WIND ALONG Y` en m/s selon les axes Lambert-93, `AIR PRESSURE` en Pa). Sur un
-  tronçon de quelques kilomètres, la grille ne compte qu'une dizaine de points et le vent y varie peu : elle sert
-  surtout à l'estuaire complet.
+  tronçon de quelques kilomètres, la grille ne compte qu'une dizaine de points : le téléchargement est
+  immédiat, et le vent varie un peu d'une rive à l'autre.
 
 Détails :
 

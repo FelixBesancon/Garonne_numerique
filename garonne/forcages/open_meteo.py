@@ -53,7 +53,7 @@ FINESSES = {
     "grille_2500": ("Grille d'environ 2,5 km", 2500.0),
     "grille_1500": ("Grille d'environ 1,5 km (finesse d'AROME)", 1500.0),
 }
-FINESSE_DEFAUT = "point"
+FINESSE_DEFAUT = "grille_2500"
 
 _VERS_WGS84 = Transformer.from_crs("EPSG:2154", "EPSG:4326", always_xy=True)
 
