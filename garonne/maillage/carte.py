@@ -57,7 +57,7 @@ def zone_entre(amont_xy, aval_xy) -> dict:
                 cap_aval_deg=round(cap_depuis(a, b), 1), s_min=round(-longueur / 2), s_max=round(longueur / 2))
 
 
-LONGUEUR_PUNAISE_M = 1500.0      # longueur de zone proposée autour de la punaise
+LONGUEUR_PUNAISE_M = 1500.0      # longueur de zone proposée autour du marqueur
 
 
 def axe_du_fleuve(eau, x: float, y: float, rayon_m: float = 1000.0) -> np.ndarray:
@@ -66,7 +66,7 @@ def axe_du_fleuve(eau, x: float, y: float, rayon_m: float = 1000.0) -> np.ndarra
     import shapely
     piece = eau.intersection(box(x - rayon_m, y - rayon_m, x + rayon_m, y + rayon_m))
     if piece.is_empty:
-        raise ValueError("Pas d'eau autour de la punaise : la poser sur le fleuve.")
+        raise ValueError("Pas d'eau autour du marqueur : le poser sur le fleuve.")
     gx, gy = np.meshgrid(np.linspace(x - rayon_m, x + rayon_m, 80), np.linspace(y - rayon_m, y + rayon_m, 80))
     dedans = shapely.contains_xy(piece, gx.ravel(), gy.ravel())
     pts = np.c_[gx.ravel()[dedans], gy.ravel()[dedans]]
@@ -77,12 +77,33 @@ def axe_du_fleuve(eau, x: float, y: float, rayon_m: float = 1000.0) -> np.ndarra
     return u / np.hypot(*u)
 
 
+def axe_par_distance(eau, distance_mer, x: float, y: float, rayon_m: float) -> np.ndarray | None:
+    """La direction du fleuve d'après la distance à la mer le long du fleuve : la pente de cette distance autour
+    du point (plan ajusté sur les points en eau d'un disque). Suit le fleuve même là où l'estuaire est plus large
+    que la zone, où l'axe de la surface en eau ne dit rien. None si le calcul n'est pas possible."""
+    import shapely
+    a = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    r = np.repeat([rayon_m / 3, 2 * rayon_m / 3, rayon_m], len(a))
+    px, py = x + r * np.tile(np.cos(a), 3), y + r * np.tile(np.sin(a), 3)
+    dedans = shapely.contains_xy(eau, px, py)
+    if dedans.sum() < 6:
+        return None
+    px, py = px[dedans], py[dedans]
+    d = np.ravel(distance_mer(px, py)).astype(float)
+    pente, *_ = np.linalg.lstsq(np.c_[px - x, py - y, np.ones_like(px)], d, rcond=None)
+    g = pente[:2]
+    return g / np.hypot(*g) if np.hypot(*g) > 0 else None
+
+
 def reperes_autour(eau, x: float, y: float, longueur_m: float = LONGUEUR_PUNAISE_M,
                    distance_mer=None) -> tuple[tuple, tuple]:
     """Les repères (amont, aval) de part et d'autre d'un point posé sur le fleuve, le long du fleuve."""
     if not eau.contains(Point(x, y)):
-        raise ValueError("La punaise n'est pas dans l'eau : la poser sur le fleuve.")
-    u = axe_du_fleuve(eau, x, y, max(longueur_m / 2, 500.0))
+        raise ValueError("Le marqueur n'est pas dans l'eau : le poser sur le fleuve.")
+    u = axe_par_distance(eau, distance_mer, x, y, min(max(longueur_m / 2, 400.0), 1500.0)) \
+        if distance_mer is not None else None
+    if u is None:
+        u = axe_du_fleuve(eau, x, y, min(max(longueur_m / 2, 400.0), 1000.0))
     demi = max(longueur_m, LONGUEUR_MIN_M) / 2
     return ordonner((x - u[0] * demi, y - u[1] * demi), (x + u[0] * demi, y + u[1] * demi), distance_mer)
 
@@ -190,18 +211,18 @@ class CarteZone:
         dessin.on_draw(self._rectangle)
         self.dessin = dessin
         self.carte.add(dessin)
-        # La punaise : un clic sur le fleuve la pose (ou la déplace), un clic sur elle la retire
-        self.punaise = Marker(location=(0, 0), draggable=True, title="Punaise : cliquer dessus pour la retirer",
-                              name="Punaise", icon=AwesomeIcon(name="thumb-tack", marker_color="green",
-                                                               icon_color="white"))
-        self.punaise.on_click(lambda **_: self._retirer_punaise())
-        self._punaise_visible = False
+        # Le marqueur : un clic sur le fleuve le pose (ou le déplace), un clic sur lui le retire
+        self.marqueur = Marker(location=(0, 0), draggable=True, title="Marqueur : cliquer dessus pour le retirer",
+                               name="Marqueur", icon=AwesomeIcon(name="map-marker", marker_color="green",
+                                                                 icon_color="white"))
+        self.marqueur.on_click(lambda **_: self._retirer_marqueur())
+        self._marqueur_visible = False
         self.carte.on_interaction(self._clic)
-        self.autour = w.Button(description="Placer les repères autour de la punaise", icon="map-pin",
+        self.autour = w.Button(description="Placer les repères autour du marqueur", icon="map-pin",
                                disabled=True, layout=w.Layout(width="320px"),
-                               tooltip="Repères Amont et Aval de part et d'autre de la punaise, le long du fleuve")
+                               tooltip="Repères Amont et Aval de part et d'autre du marqueur, le long du fleuve")
         self.autour.on_click(self._autour)
-        self.message = w.HTML("<i>Cliquer sur le fleuve pour poser une punaise.</i>")
+        self.message = w.HTML("<i>Cliquer sur le fleuve pour poser un marqueur.</i>")
         self._calques = []
         self.widget = w.VBox([w.HBox([self.autour, self.message], layout=w.Layout(align_items="center")),
                               self.carte])
@@ -261,31 +282,31 @@ class CarteZone:
         self._placer_reperes(amont, aval)
         self._signaler()
 
-    # ---------------------------------------------------------------- punaise
+    # ---------------------------------------------------------------- marqueur
     def _clic(self, **evenement):
         if evenement.get("type") != "click":
             return
         lat, lon = evenement["coordinates"]
         x, y = VERS_L93.transform(lon, lat)
         if not self.eau.contains(Point(x, y)):
-            self.message.value = "<i>Hors de l'eau : cliquer sur le fleuve pour poser la punaise.</i>"
+            self.message.value = "<i>Hors de l'eau : cliquer sur le fleuve pour poser le marqueur.</i>"
             return
-        self.punaise.location = (lat, lon)
-        if not self._punaise_visible:
-            self.carte.add(self.punaise)
-            self._punaise_visible = True
+        self.marqueur.location = (lat, lon)
+        if not self._marqueur_visible:
+            self.carte.add(self.marqueur)
+            self._marqueur_visible = True
         self.autour.disabled = False
-        self.message.value = "<i>Punaise posée (un clic dessus la retire).</i>"
+        self.message.value = "<i>Marqueur posé (un clic dessus le retire).</i>"
 
-    def _retirer_punaise(self):
-        if self._punaise_visible:
-            self.carte.remove(self.punaise)
-            self._punaise_visible = False
+    def _retirer_marqueur(self):
+        if self._marqueur_visible:
+            self.carte.remove(self.marqueur)
+            self._marqueur_visible = False
         self.autour.disabled = True
-        self.message.value = "<i>Cliquer sur le fleuve pour poser une punaise.</i>"
+        self.message.value = "<i>Cliquer sur le fleuve pour poser un marqueur.</i>"
 
     def _autour(self, _=None):
-        lat, lon = self.punaise.location
+        lat, lon = self.marqueur.location
         x, y = VERS_L93.transform(lon, lat)
         a, b = self._xy(self.amont), self._xy(self.aval)
         longueur = float(np.hypot(*np.subtract(b, a))) if self._reperes_visibles else LONGUEUR_PUNAISE_M
@@ -296,11 +317,28 @@ class CarteZone:
             self.message.value = f"<i>{erreur}</i>"
             return
         self._placer_reperes(amont, aval)
-        self._retirer_punaise()
-        self.message.value = f"<i>Repères placés de part et d'autre de la punaise ({longueur:.0f} m).</i>"
+        self._retirer_marqueur()
+        self.carte.center = (lat, lon)              # la vue reste centrée sur le marqueur, au même zoom
+        self.message.value = f"<i>Repères placés de part et d'autre du marqueur ({longueur:.0f} m).</i>"
         self._signaler()
 
     # ---------------------------------------------------------------- dessin
+    def _apercu_zone(self, zone):
+        """La zone d'intérêt et les deux sections ouvertes, sur toute la largeur du fleuve (comme le domaine qui
+        sera découpé), avant « Valider la zone ». À défaut, une bande de 3 km et des traits de 5 km."""
+        try:
+            from garonne.maillage import domaines
+            domaine = domaines.decouper(zone, self.eau)
+            interet = domaine.polygone.intersection(zone.bande(zone.s_min, zone.s_max))
+            return interet, [domaine.section_amont, domaine.section_aval]
+        except (ValueError, Exception):
+            x, y = zone.vers_xy([zone.s_min, zone.s_max, zone.s_max, zone.s_min], [-1500, -1500, 1500, 1500])
+            sections = []
+            for s in (zone.s_amont, zone.s_aval):
+                xs, ys = zone.vers_xy([s, s], [-2500, 2500])
+                sections.append(LineString(np.c_[xs, ys]))
+            return Polygon(np.c_[x, y]).intersection(self.eau), sections
+
     def dessiner(self, zone, domaine=None, recentrer: bool = False):
         """Repères, zone d'intérêt et sections d'une zone ; domaine et frontières ouvertes s'ils sont donnés."""
         from ipyleaflet import LayerGroup
@@ -314,14 +352,11 @@ class CarteZone:
         else:
             xr, yr = zone.vers_xy([zone.s_min, zone.s_max], [0, 0])
             self._placer_reperes((xr[0], yr[0]), (xr[1], yr[1]))
-            x, y = zone.vers_xy([zone.s_min, zone.s_max, zone.s_max, zone.s_min], [-1500, -1500, 1500, 1500])
-            groupe.add(_geojson(Polygon(np.c_[x, y]).intersection(self.eau), {"color": "#f39c12", "weight": 1,
-                                                                             "fillColor": "#f39c12", "fillOpacity": 0.2},
-                                "zone d'intérêt"))
-            for s, couleur in ((zone.s_amont, COULEURS_OUVERTES[0]), (zone.s_aval, COULEURS_OUVERTES[1])):
-                xs, ys = zone.vers_xy([s, s], [-2500, 2500])
-                groupe.add(_geojson(LineString(np.c_[xs, ys]), {"color": couleur, "weight": 3, "dashArray": "6 6"},
-                                    "section"))
+            interet, sections = self._apercu_zone(zone)
+            groupe.add(_geojson(interet, {"color": "#f39c12", "weight": 1, "fillColor": "#f39c12",
+                                          "fillOpacity": 0.2}, "zone d'intérêt"))
+            for ligne, couleur in zip(sections, COULEURS_OUVERTES):
+                groupe.add(_geojson(ligne, {"color": couleur, "weight": 3, "dashArray": "6 6"}, "section"))
         if domaine is not None:
             groupe.add(_geojson(domaine.polygone.simplify(5), {"color": "#000", "weight": 2, "fillOpacity": 0.05},
                                 "domaine"))
