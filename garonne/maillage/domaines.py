@@ -25,6 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 
@@ -193,6 +194,62 @@ def decouper(zone: Zone, eau: Polygon | MultiPolygon) -> Domaine:
     polygone = min(polygones, key=lambda p: (0 if p.contains(centre) else 1, p.distance(centre)))
     polygone = polygone.buffer(0)
     return Domaine(zone, polygone, _section(polygone, zone, zone.s_amont), _section(polygone, zone, zone.s_aval))
+
+
+# ---------------------------------------------------------------- extension aux levés
+MARGE_LEVES_M = 12.5          # marge autour des carrés sondés hors des rives de Gironde XL
+DISTANCE_MAX_LEVES_M = 150.0  # un morceau qui s'éloigne plus que ça des rives est écarté (bassin, darse, terre-plein)
+SURFACE_MIN_LEVES_M2 = 200.0  # morceaux plus petits ignorés (un carré isolé)
+
+
+@dataclass
+class Extension:
+    """Ce que l'extension aux levés ajoute au fleuve de Gironde XL (et ce qu'elle écarte)."""
+    ajout: Polygon | MultiPolygon        # surfaces ajoutées (hors des rives de Gironde XL)
+    ecartes: Polygon | MultiPolygon      # morceaux écartés : non reliés au fleuve ou trop loin des rives
+    nb_ajouts: int
+    nb_ecartes: int
+
+    @property
+    def aire_m2(self) -> float:
+        return float(self.ajout.area)
+
+    def texte(self) -> str:
+        t = (f"{self.nb_ajouts} morceau(x) ajouté(s), {self.aire_m2 / 1e4:.2f} ha" if self.nb_ajouts
+             else "aucun levé hors des rives de Gironde XL")
+        if self.nb_ecartes:
+            t += (f" ; {self.nb_ecartes} morceau(x) écarté(s), {self.ecartes.area / 1e4:.2f} ha (non relié(s) au "
+                  f"fleuve ou à plus de {DISTANCE_MAX_LEVES_M:g} m des rives)")
+        return t
+
+
+def etendre_aux_leves(eau, x, y, resolution_m: float = 5.0, marge_m: float = MARGE_LEVES_M,
+                      distance_max_m: float = DISTANCE_MAX_LEVES_M) -> tuple:
+    """Étend l'eau de Gironde XL jusqu'aux carrés sondés qui débordent de ses rives (bords de souilles, pieds de
+    quais : les rives de Gironde XL ont des mailles de 50 à 100 m).
+
+    Chaque carré sondé hors des rives est élargi de marge_m, l'ensemble est lissé (fermeture), puis découpé en
+    morceaux. Un morceau est gardé s'il touche le fleuve et reste à moins de distance_max_m des rives ; sinon il est
+    écarté (bassin derrière une écluse, darse, ancien levé d'une zone remblayée). Renvoie (eau étendue, Extension)."""
+    vide = Polygon()
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    dehors = ~shapely.contains_xy(eau, x, y) if len(x) else np.zeros(0, bool)
+    if not dehors.any():
+        return eau, Extension(vide, vide, 0, 0)
+    carres = shapely.buffer(shapely.points(x[dehors], y[dehors]), resolution_m / 2 + marge_m, cap_style="square")
+    tache = shapely.union_all(carres)
+    tache = tache.buffer(resolution_m, quad_segs=2).buffer(-resolution_m, quad_segs=2).simplify(1.0)
+    tache = tache.difference(eau)
+    proche = eau.buffer(1.0)
+    loin = eau.buffer(distance_max_m)
+    gardes, ecartes = [], []
+    for g in getattr(tache, "geoms", [tache]):
+        if not isinstance(g, Polygon) or g.area < SURFACE_MIN_LEVES_M2:
+            continue
+        (gardes if g.intersects(proche) and g.within(loin) else ecartes).append(g)
+    ajout = unary_union(gardes) if gardes else vide
+    etendue = unary_union([eau, *gardes]).buffer(0) if gardes else eau
+    return etendue, Extension(ajout, unary_union(ecartes) if ecartes else vide, len(gardes), len(ecartes))
 
 
 # ---------------------------------------------------------------- domaine complet (Gironde XL)

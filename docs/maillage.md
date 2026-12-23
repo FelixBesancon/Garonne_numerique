@@ -44,6 +44,22 @@ Les rives viennent du contour du modèle parent : on reconstitue la zone en eau 
 îles), puis on garde la partie comprise entre les deux sections qui contient le centre de la zone. Les
 îles sont conservées comme des trous du maillage.
 
+**Extension aux levés** (case « Étendre le domaine aux levés », cochée pour un tronçon, décochée pour
+l'estuaire complet). Les rives de Gironde XL ont des mailles de 50 à 100 m : des bords de souilles et des pieds de
+quais sondés tombent hors du contour, et leur fond serait mal pris en compte, là où l'on étudie justement les
+écoulements. Avant la découpe, on ajoute au fleuve les carrés sondés qui débordent de ses rives (dans la bande
+de la zone), élargis de 12,5 m, puis lissés (fermeture de 5 m). Garde-fous :
+
+- seuls les morceaux qui touchent le fleuve sont gardés ;
+- un morceau qui s'éloigne de plus de 150 m des rives est écarté en entier (bassin derrière une écluse, darse,
+  ancien levé d'une zone remblayée) ; les morceaux de moins de 200 m² sont ignorés ;
+- la carte du domaine montre les ajouts en vert et les morceaux écartés en rouge ; le rapport, le manifeste
+  (`extension_leves`) et le contrôle « Extension aux levés » les chiffrent (🟠 au-delà de 10 % du domaine, ou
+  s'il y a des morceaux écartés).
+
+Le nouveau bord est une paroi, comme un quai. Le fond y prolonge le dernier sondage : contre un quai c'est
+juste, ailleurs le talus est raidi sur quelques mètres.
+
 La bibliothèque de zones est `referentiels/domaines.json`. Elle contient la zone du modèle Ambès v3.1
 (`ambes_501_512`) et l'estuaire complet ; on y ajoute une zone en recopiant le même format.
 
@@ -174,8 +190,9 @@ remplace l'export, un autre réglage en crée un autre à côté.
 
 ## Limites connues
 
-- Les rives sont celles de Gironde XL (mailles d'environ 60 m à Ambès) : un quai ou un appontement plus
-  fin que ce contour n'est pas dessiné. À reprendre si besoin avec un contour IGN (étape à venir).
+- Les rives sont celles de Gironde XL (mailles d'environ 60 m à Ambès), étendues aux levés qui débordent
+  (case cochée par défaut pour un tronçon) : un quai non sondé, plus fin que ce contour, n'est pas dessiné. À
+  reprendre si besoin avec un contour IGN.
 - Les sections ouvertes sont des droites perpendiculaires à l'axe de la zone : dans un méandre serré,
   choisir un cap qui suit le fleuve, sinon le contrôle des sections passe à l'orange.
 - Le fond du modèle parent est nettement plus profond que les levés à Ambès (jusqu'à 6 m dans le chenal) :

@@ -45,6 +45,8 @@ def ecrire(resultat, export: exports.Export) -> None:
            ("Sections ouvertes", f"amont à s = {z.s_amont:g} m ({d.section_amont.length:.0f} m de large), "
                                  f"aval à s = {z.s_aval:g} m ({d.section_aval.length:.0f} m), marge {z.marge_m:g} m")]),
         ("Domaine", f"{d.aire_km2:.3f} km², {d.nb_iles} île(s)"),
+        ("Extension aux levés", resultat.apercu.extension.texte() if resultat.apercu.extension is not None
+                                else "non (rives de Gironde XL)"),
         ("Nœuds / triangles", f"{m.noeuds:,} / {m.triangles:,}".replace(",", " ")),
         ("Arêtes", f"{np.percentile(longueurs, 5):.1f} m (5 %), médiane {np.median(longueurs):.1f} m, "
                    f"{np.percentile(longueurs, 95):.1f} m (95 %)"),
@@ -66,7 +68,8 @@ def ecrire(resultat, export: exports.Export) -> None:
         ("Modèle parent (rives, fond loin des sondages)", resultat.chemin_parent.name),
     ])
     images = "".join(f'<p><img style="max-width:100%" src="data:image/png;base64,{figures.en_png_base64(fig)}"></p>'
-                     for fig in (figures.figure_domaine(d, resultat.apercu.fond, resultat.apercu.eau),
+                     for fig in (figures.figure_domaine(d, resultat.apercu.fond, resultat.apercu.eau,
+                                                        extension=resultat.apercu.extension),
                                  figures.figure_maillage(resultat), figures.figure_fond(resultat)))
     fichiers = "".join(
         f'<tr><td><a href="{nom}">{nom}</a></td><td>{escape(texte)}</td>'
