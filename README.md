@@ -44,6 +44,9 @@ sur quatre marées.
 | 6 | à venir | idem, plus un scénario navire | idem, avec la trace du navire à quai |
 | 0 | `outils/nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
 
+**Parcours express** (`parcours_express/`) : les étapes 0 à 5 dans un seul notebook, une cellule par étape,
+avec les réglages par défaut ; mêmes exports que les notebooks dédiés, et une étape déjà faite est reprise.
+
 Chaque notebook montre un aperçu et des contrôles avant d'exporter, puis donne un lien vers le
 rapport de ce qu'il a produit.
 
@@ -86,6 +89,7 @@ garonne-numerique/
 ├── 4_essai/         4_essai : essai court sur le hub, validé contre les marégraphes SHOM
 ├── 5_modelisation/  5_modelisation : calcul complet (hub ou Lisos), validation, puis envoi vers
 │                    Tension d'amarres (docs/echanges.md) ; navire : étape 6, à venir
+├── parcours_express/  les étapes 0 à 5 en un notebook, réglages par défaut
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)
