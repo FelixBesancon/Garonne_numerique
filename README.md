@@ -32,7 +32,28 @@ Le parcours reprend les réglages mis au point sur le modèle local d'Ambès (po
 validé en décembre 2026 : pleines et basses mers à moins de 17 min et 10 cm du marégraphe du Marquis
 sur quatre marées.
 
-## Le parcours
+## Le plus simple : le parcours simplifié
+
+`parcours_simplifie.ipynb`, à la racine du projet, est la porte d'entrée : il fait les étapes 0 à 5 avec des
+réglages choisis d'avance, sans avoir à ouvrir les notebooks de chaque étape.
+
+1. Ouvrir le notebook et cliquer sur ⏩ « Restart the kernel and run all cells ».
+2. Faire ses choix : les **sources** des levés (socle Giros, Vigie ou les deux), le **but** (étude de tensions
+   d'amarres ou simulation libre), la **sortie** (calcul sur le hub ou dépôt Lisos ; pour une étude de tensions,
+   toujours le hub), la **zone** et la **date** (de 2 ans en arrière à la veille ; les jours dont la simulation de
+   Gironde XL est déjà rangée sont proposés en un clic).
+3. Cliquer sur « Vérifier » : le notebook contrôle le fichier `.env`, le socle Giros (sources avec Giros), la clé
+   Vigie (sources avec Vigie) et la simulation de Gironde XL du jour choisi. S'il manque quelque chose, il dit quoi
+   faire (par exemple le lien Lisos et les deux fichiers à télécharger) ; une fois fait, relancer le notebook.
+4. Cliquer sur les boutons des étapes, de haut en bas : fond à date, maillage, forçages, essai et sa validation,
+   calcul complet et sa validation (puis l'envoi vers Tension d'amarres pour une étude de tensions). Chaque bouton
+   s'ouvre quand l'étape d'avant est faite ; les calculs TELEMAC continuent si le notebook est fermé.
+
+Chaque étape écrit ses fichiers exactement comme son notebook dédié : on peut la reprendre en détail dans ce
+notebook (d'autres réglages), puis revenir. Une étape déjà faite avec les mêmes choix est reprise, pas refaite.
+Les réglages choisis d'avance sont listés en tête du notebook ; le code est dans `garonne/parcours.py`.
+
+## Le parcours, étape par étape
 
 | N° | Notebook | Part de | Produit |
 |---|---|---|---|
@@ -43,9 +64,6 @@ sur quatre marées.
 | 5 | `5_modelisation` | un modèle dont l'essai est validé | le calcul complet (hub ou dépôt Lisos), sa validation, l'envoi vers Tension d'amarres |
 | 6 | à venir | idem, plus un scénario navire | idem, avec la trace du navire à quai |
 | 0 | `outils/nettoyage` | tous les exports | la suppression des exports qui ne servent plus |
-
-**Parcours express** (`parcours_express/`) : les étapes 0 à 5 dans un seul notebook, une cellule par étape,
-avec les réglages par défaut ; mêmes exports que les notebooks dédiés, et une étape déjà faite est reprise.
 
 Chaque notebook montre un aperçu et des contrôles avant d'exporter, puis donne un lien vers le
 rapport de ce qu'il a produit.
@@ -89,7 +107,7 @@ garonne-numerique/
 ├── 4_essai/         4_essai : essai court sur le hub, validé contre les marégraphes SHOM
 ├── 5_modelisation/  5_modelisation : calcul complet (hub ou Lisos), validation, puis envoi vers
 │                    Tension d'amarres (docs/echanges.md) ; navire : étape 6, à venir
-├── parcours_express/  les étapes 0 à 5 en un notebook, réglages par défaut
+├── parcours_simplifie.ipynb  la porte d'entrée : les étapes 0 à 5 avec des réglages choisis d'avance
 ├── outils/          nettoyage des exports, scripts de contrôle
 ├── docs/            guide utilisateur, méthode de chaque étape, conventions
 ├── garonne/         le code (package Python)

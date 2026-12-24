@@ -92,13 +92,14 @@ class SuiviCalcul:
                 f"{self._duree(ecoule)}{reste} (mis à jour à {time.strftime('%H:%M:%S')}, toutes les "
                 f"{self.periode_s} s)</div><div style='margin-top:6px'>{message}</div></div>")
 
-    def suivre(self, dossier: Path):
-        """Démarre le suivi de ce calcul (un nouveau suivi remplace le précédent)."""
+    def suivre(self, dossier: Path, fin=None):
+        """Démarre le suivi de ce calcul (un nouveau suivi remplace le précédent). fin : fonction appelée sans
+        argument quand le calcul est terminé (par exemple, ouvrir l'étape suivante)."""
         import threading
         self._dossier = Path(dossier)
-        threading.Thread(target=self._boucle, args=(self._dossier,), daemon=True).start()
+        threading.Thread(target=self._boucle, args=(self._dossier, fin), daemon=True).start()
 
-    def _boucle(self, dossier: Path):
+    def _boucle(self, dossier: Path, fin=None):
         import time
         from html import escape
         from garonne.modelisation import chaine
@@ -116,6 +117,8 @@ class SuiviCalcul:
                 etat["pourcentage"] = 100.0
                 self.widget.value = self._barre(dossier, etat, ecoule, "#2e9e5b",
                                                 f"✅ <b>Calcul terminé</b> en {self._duree(ecoule)}. {self.suite}")
+                if fin is not None:
+                    fin()
                 return
             if etat["etat"] == "erreur":
                 garde = chaine.nettoyer_echec(dossier)
