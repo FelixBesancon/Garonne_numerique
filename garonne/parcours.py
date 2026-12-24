@@ -1,20 +1,23 @@
-"""Parcours express : les étapes 0 à 5 d'un coup, avec des réglages fixés d'avance.
+"""Parcours simplifié (notebook parcours_simplifie.ipynb, à la racine) : les étapes 0 à 5 avec des réglages
+fixés d'avance.
 
 Chaque fonction fait une étape avec les réglages de REGLAGES, ou **reprend** l'export qui existe déjà pour les
 mêmes entrées et les mêmes réglages : on peut s'arrêter à une étape, la reprendre dans son notebook dédié (mêmes
-dossiers, mêmes manifestes), puis revenir ici. Rien n'est propre au parcours express : il appelle les mêmes
-fonctions que les notebooks 0 à 5.
+dossiers, mêmes manifestes), puis revenir ici. Rien n'est propre au parcours : il appelle les mêmes fonctions que
+les notebooks 0 à 5.
 
 Félix Besançon
 """
 from __future__ import annotations
 
+import datetime as dt
 import time
 from dataclasses import dataclass
 
 import pandas as pd
 
-from garonne import controles as ctl, echanges, exports
+from garonne import config, controles as ctl, echanges, exports
+from garonne.fond import catalogue
 from garonne.fond import chaine as fond_chaine
 from garonne.fond import config as fond_config
 from garonne.forcages import chaine as forc_chaine
@@ -45,6 +48,11 @@ LIBELLES = [
     ("Validation", "RMSE 0,20 m (ou celle des forçages + 0,05 m), pleines et basses mers à 0,20 m et 15 min"),
 ]
 ATTENTE_S = 30
+PROFONDEUR_DATES_ANS = 2          # date d'étude : au plus 2 ans en arrière, au plus la veille
+LISOS = "https://lisos-fleuve.jumeaux-numeriques.fr/studies/fd3ef491-2797-40ef-aefa-eb716f6118b1"
+DEMARRAGE = "DEMARRAGE.md"
+OBJECTIFS = {"tension": "Étude de tensions d'amarres", "libre": "Simulation libre"}
+SORTIES = {"complet": "Calcul sur le hub", "lisos": "Dépôt Lisos (GitLab)"}
 
 
 @dataclass
@@ -71,16 +79,62 @@ def _bloquants(controles) -> str:
     return "contrôle bloquant : " + ctl.texte([c for c in controles if c.statut == ctl.BLOQUANT])
 
 
-# ---------------------------------------------------------------- 0. socle
+# ---------------------------------------------------------------- 0. ce qu'il faut avant
 def socle() -> ctl.Controle:
     present = fond_config.DOSSIER_SOCLE.exists() and any(fond_config.DOSSIER_SOCLE.glob("*/zone=*"))
     return ctl.Controle("Socle Giros (étape 0)", ctl.OK if present else ctl.BLOQUANT,
-                        str(fond_config.DOSSIER_SOCLE) if present else "introuvable ou vide : lancer 0_socle/0_socle.ipynb")
+                        str(fond_config.DOSSIER_SOCLE) if present
+                        else "introuvable ou vide : le construire avec <code>0_socle/0_socle.ipynb</code>")
+
+
+def fichier_env() -> ctl.Controle:
+    ok = config.FICHIER_ENV.exists()
+    return ctl.Controle("Fichier .env", ctl.OK if ok else ctl.BLOQUANT,
+                        str(config.FICHIER_ENV) if ok else
+                        f"absent : recopier <code>.env.exemple</code> en <code>.env</code> à la racine du projet "
+                        f"({DEMARRAGE}, section 3)")
+
+
+def cle_vigie() -> ctl.Controle:
+    try:
+        return ctl.Controle("Clé Vigie", ctl.OK, str(config.cle_vigie()))
+    except FileNotFoundError:
+        return ctl.Controle("Clé Vigie", ctl.BLOQUANT, f"introuvable : la ranger ({DEMARRAGE}, section 4), ou "
+                                                         f"choisir la source « Socle Giros » seule")
+
+
+def verifier(sources: str, date) -> tuple[list[ctl.Controle], parent_mod.Simulation | None]:
+    """Ce qu'il faut avant de lancer le parcours, selon les choix : le .env, le socle (sources avec Giros), la clé
+    Vigie (sources avec Vigie), la simulation de Gironde XL du jour choisi. Renvoie (contrôles, simulation)."""
+    liste = [fichier_env()]
+    if "socle" in catalogue.CHOIX_SOURCES[sources]:
+        liste.append(socle())
+    if "vigie" in catalogue.CHOIX_SOURCES[sources]:
+        liste.append(cle_vigie())
+    sim = simulation_du_jour(date)
+    if sim is not None:
+        liste.append(ctl.Controle("Simulation de Gironde XL", ctl.OK, sim.libelle()))
+    else:
+        d = pd.Timestamp(date)
+        liste.append(ctl.Controle(
+            "Simulation de Gironde XL", ctl.BLOQUANT,
+            f"aucune pour le {d:%d/%m/%Y} : sur <a href='{LISOS}' target='_blank'>Lisos (étude Gironde XL 3D)</a>, "
+            f"télécharger <code>RESULT-gir2d…_{d:%Y%m%d}_3j.slf</code> et <code>RESULT-gir3d…_{d:%Y%m%d}_3j.slf</code>, "
+            f"puis les déposer dans <code>{config.dossier_entree('gironde_xl_simulations')}</code> "
+            f"({DEMARRAGE}, section 7)"))
+    return liste, sim
 
 
 # ---------------------------------------------------------------- choix
-def zones() -> dict[str, domaines.Zone]:
-    return domaines.lire_zones()
+def zones(objectif: str = "libre") -> dict[str, domaines.Zone]:
+    """Les zones de la bibliothèque ; pour Tension d'amarres, les tronçons seulement."""
+    return {k: z for k, z in domaines.lire_zones().items() if objectif != "tension" or not z.complet}
+
+
+def bornes_dates(aujourd_hui: dt.date | None = None) -> tuple[dt.date, dt.date]:
+    """Date d'étude possible : de 2 ans en arrière à la veille."""
+    aujourd_hui = aujourd_hui or dt.date.today()
+    return aujourd_hui.replace(year=aujourd_hui.year - PROFONDEUR_DATES_ANS), aujourd_hui - dt.timedelta(days=1)
 
 
 def simulations() -> list[parent_mod.Simulation]:
@@ -88,15 +142,21 @@ def simulations() -> list[parent_mod.Simulation]:
     return sorted([s for s in parent_mod.inventaire() if s.complete], key=lambda s: s.debut, reverse=True)
 
 
+def simulation_du_jour(date) -> parent_mod.Simulation | None:
+    """La simulation complète qui commence le jour choisi (elle couvre ce jour et les deux suivants)."""
+    jour = pd.Timestamp(date).date()
+    return next((s for s in simulations() if s.debut.date() == jour), None)
+
+
 # ---------------------------------------------------------------- 1. fond
-def fond(date_cible) -> Etape:
+def fond(date_cible, sources: str = catalogue.SOURCE_DEFAUT) -> Etape:
     date_cible = pd.Timestamp(date_cible).date()
-    r = REGLAGES["fond"]
+    r = dict(REGLAGES["fond"], sources=sources)
     methode = f"{r['representation']}_{r['exclusions'][0]}"
     for e in exports.lister(fond_chaine.ETAPE):
         reg = e.manifeste.get("reglages", {})
         if reg.get("date_cible") == str(date_cible) and methode in fond_chaine.methodes_exportees(e) \
-                and reg.get("sources", "socle") == "socle":
+                and reg.get("sources", "socle") == sources:
             return Etape("Fond à date", e, repris=True, message=f"au {date_cible:%d/%m/%Y}")
     res = fond_chaine.calculer(date_cible, **r)
     if not ctl.exportable(res.controles):
@@ -206,6 +266,11 @@ def lancer(mode: str, maillage_export, forcages_export, sans_essai: bool = False
     elif mode == "lisos":
         exports.zipper(e.dossier)
     return Etape(nom, e, message="lancé sur le hub" if mode in mod.SUR_LE_HUB else "dépôt prêt (et son .zip)")
+
+
+def termine(export: exports.Export) -> bool:
+    """Le calcul lancé sur le hub est-il terminé (ou déjà validé et allégé) ?"""
+    return bool(export.manifeste.get("allege")) or mod.suivi(export.dossier)["etat"] == "terminé"
 
 
 def attendre(export: exports.Export, barre=None) -> dict:
